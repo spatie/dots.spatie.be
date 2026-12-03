@@ -50,10 +50,10 @@
     #zoom { min-width: 38px; text-align: center; font: 12px ui-monospace, monospace; }
     #status { margin: 0; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
     .status-copy { color: var(--muted); font-size: 13px; margin: 5px 0 0; }
-    .place-by-coordinate { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
+    .place-by-coordinate { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px; margin-top: 12px; }
     .place-by-coordinate label { font-size: 12px; }
-    .place-by-coordinate input { width: 61px; min-height: 44px; padding: 4px; border: 1px solid var(--line); border-radius: 3px; background: transparent; font-size: 16px; }
-    #place { width: 100%; margin-top: 4px; min-height: 44px; border: 1px solid var(--line); background: transparent; border-radius: 3px; }
+    .place-by-coordinate input { min-width: 0; width: 100%; min-height: 44px; padding: 4px; border: 1px solid var(--line); border-radius: 3px; background: transparent; font-size: 16px; }
+    #place { grid-column: 1 / -1; width: 100%; margin-top: 4px; min-height: 44px; border: 1px solid var(--line); background: transparent; border-radius: 3px; }
     footer { margin-top: auto; color: var(--muted); font-size: 12px; }
     footer a { color: inherit; text-underline-offset: 3px; }
     @media (hover: hover) { .swatch:hover::before { outline: 1px solid var(--ink); outline-offset: 2px; } .tools button:hover:not(:disabled), #fit:hover, #place:hover:not(:disabled) { border-color: var(--ink); } }
@@ -66,6 +66,7 @@
       #palette { grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); gap: 0; }
       .tools button, #fit { padding: 6px 9px; } footer { grid-column: 1 / -1; }
     }
+    @media (max-width: 380px) { aside { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
