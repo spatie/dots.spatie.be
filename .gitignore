@@ -15,3 +15,8 @@
 # Local environment
 .env
 /.cargo/config.local.toml
+/.cargo/config.toml
+/.amp
+/storage/app
+/storage/framework
+/storage/logs

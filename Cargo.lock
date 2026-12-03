@@ -726,7 +726,6 @@ dependencies = [
  "axum",
  "laravel-rust",
  "mimalloc",
- "serde",
  "serde_json",
  "thiserror",
  "tokio",

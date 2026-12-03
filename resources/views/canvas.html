@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f4f3ef">
+  <meta name="description" content="A shared 500 × 500 pixel canvas. Pick a color and leave a dot, together with everyone else.">
+  <title>Dots · A shared pixel canvas</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23e50000' d='M8 8h16v16H8z'/%3E%3C/svg%3E">
+  <style>
+    :root { color-scheme: light; --paper: #f4f3ef; --ink: #252624; --muted: #666862; --line: #25262424; }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--paper); font: 14px/1.5 ui-sans-serif, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+    button, input { font: inherit; color: inherit; }
+    button { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+    button:focus-visible, input:focus-visible, #viewport:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
+    button:disabled { cursor: default; color: var(--muted); }
+    header { padding: 18px 28px; display: flex; align-items: center; gap: 20px; border-bottom: 1px solid var(--line); }
+    h1 { margin: 0; font-size: 26px; font-weight: 750; letter-spacing: -.8px; }
+    .mark { display: inline-grid; grid-template-columns: repeat(2, 6px); gap: 3px; margin-right: 10px; vertical-align: 3px; }
+    .mark i { width: 6px; height: 6px; background: var(--ink); }
+    .mark i:last-child { background: #e50000; }
+    header p { margin: 0; color: var(--muted); }
+    #connection { margin-left: auto; display: flex; align-items: center; gap: 7px; white-space: nowrap; font-size: 13px; }
+    #connection::before { content: ''; width: 7px; height: 7px; background: #a16a08; border-radius: 50%; }
+    #connection[data-live=true]::before { background: #29753a; }
+    main { display: grid; grid-template-columns: minmax(0, 1fr) 232px; max-width: 1500px; margin: auto; min-height: calc(100svh - 77px); }
+    .workspace { min-width: 0; display: flex; flex-direction: column; padding: 22px 28px 16px; gap: 12px; }
+    .canvas-meta { display: flex; justify-content: space-between; color: var(--muted); font: 12px/1.5 ui-monospace, monospace; }
+    #viewport { position: relative; height: min(68vh, 720px); min-height: 320px; overflow: hidden; background-color: #e5e4df; background-image: radial-gradient(#b4b5ac 0.6px, transparent 0.6px); background-size: 12px 12px; touch-action: none; cursor: crosshair; border: 1px solid var(--line); }
+    #viewport[data-tool=pan] { cursor: grab; }
+    #viewport[data-dragging=true] { cursor: grabbing; }
+    canvas { position: absolute; inset: 0 auto auto 0; image-rendering: pixelated; transform-origin: 0 0; background: white; box-shadow: 0 2px 6px #00000012; pointer-events: none; }
+    #cursor { display: none; position: absolute; border: 1px solid #fff; outline: 1px solid #222; pointer-events: none; }
+    .hint { margin: 0; color: var(--muted); font-size: 12px; }
+    aside { padding: 28px 22px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 28px; }
+    h2 { margin: 0 0 12px; font-size: 14px; font-weight: 650; }
+    #palette { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+    .swatch { min-height: 44px; border: 0; padding: 7px; background: transparent; position: relative; }
+    .swatch::before { content: ''; position: absolute; inset: 5px; background: var(--swatch); border: 1px solid #0000001c; }
+    .swatch[aria-pressed=true] { outline: 2px solid var(--ink); outline-offset: -1px; }
+    .swatch[aria-pressed=true]::after { content: '✓'; position: absolute; inset: 7px; color: var(--check); font-weight: 700; font-size: 17px; }
+    .selection { color: var(--muted); font: 12px ui-monospace, monospace; margin: 12px 0 0; }
+    .tools { display: flex; gap: 6px; }
+    .tools button, #fit { background: transparent; border: 1px solid var(--line); border-radius: 3px; min-height: 44px; padding: 8px 12px; }
+    .tools button[aria-pressed=true] { background: var(--ink); color: white; border-color: var(--ink); }
+    .tools button:active, #fit:active { background: #deded7; }
+    .zoom { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+    .zoom .tools { flex: 1; align-items: center; }
+    .zoom .tools button { min-width: 44px; }
+    #zoom { min-width: 38px; text-align: center; font: 12px ui-monospace, monospace; }
+    #status { margin: 0; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .status-copy { color: var(--muted); font-size: 13px; margin: 5px 0 0; }
+    .place-by-coordinate { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
+    .place-by-coordinate label { font-size: 12px; }
+    .place-by-coordinate input { width: 61px; min-height: 44px; padding: 4px; border: 1px solid var(--line); border-radius: 3px; background: transparent; font-size: 16px; }
+    #place { width: 100%; margin-top: 4px; min-height: 44px; border: 1px solid var(--line); background: transparent; border-radius: 3px; }
+    footer { margin-top: auto; color: var(--muted); font-size: 12px; }
+    footer a { color: inherit; text-underline-offset: 3px; }
+    @media (hover: hover) { .swatch:hover::before { outline: 1px solid var(--ink); outline-offset: 2px; } .tools button:hover:not(:disabled), #fit:hover, #place:hover:not(:disabled) { border-color: var(--ink); } }
+    @media (max-width: 720px) {
+      header { padding: 12px 16px; gap: 10px; } header p { display: none; }
+      main { grid-template-columns: 1fr; min-height: 0; } .workspace { padding: 16px; }
+      #viewport { height: 52svh; min-height: 280px; }
+      aside { border-left: 0; border-top: 1px solid var(--line); padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+      aside > section:first-child { grid-column: 1 / -1; }
+      #palette { grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); gap: 0; }
+      .tools button, #fit { padding: 6px 9px; } footer { grid-column: 1 / -1; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>dots</h1>
+    <p>A shared pixel canvas.</p>
+    <span id="connection" role="status">Connecting…</span>
+  </header>
+  <main>
+    <section class="workspace" aria-label="Shared canvas">
+      <div class="canvas-meta"><span>500 × 500 pixels</span><span id="coordinates">x — / y —</span></div>
+      <div id="viewport" tabindex="0" aria-label="Pixel canvas. Drag to pan, scroll to zoom. Use the coordinate form to place pixels with a keyboard." data-tool="draw">
+        <canvas id="canvas" width="500" height="500" role="img" aria-label="Collaborative pixel artwork"></canvas>
+        <div id="cursor" aria-hidden="true"></div>
+      </div>
+      <p class="hint">Click to place · Drag to pan · Scroll or pinch to zoom</p>
+    </section>
+    <aside aria-label="Drawing controls">
+      <section>
+        <h2>Pick a color</h2>
+        <div id="palette" role="group" aria-label="Colors"></div>
+        <p class="selection" id="selection">Red · #e50000</p>
+      </section>
+      <section>
+        <h2>Move around</h2>
+        <div class="tools" role="group" aria-label="Canvas tool"><button id="draw" aria-pressed="true">Draw</button><button id="pan" aria-pressed="false">Pan</button></div>
+        <div class="zoom"><div class="tools"><button id="out" aria-label="Zoom out">−</button><span id="zoom">100%</span><button id="in" aria-label="Zoom in">+</button></div><button id="fit">Fit</button></div>
+      </section>
+      <section>
+        <p id="status" role="timer" aria-live="off">Loading canvas…</p>
+        <p class="status-copy">One pixel every 3 seconds.<br>Everyone sees your changes.</p>
+        <form class="place-by-coordinate" id="coordinate-form">
+          <label for="x">X</label><input id="x" type="number" min="0" max="499" value="250" required>
+          <label for="y">Y</label><input id="y" type="number" min="0" max="499" value="250" required>
+          <button id="place" disabled>Place pixel</button>
+        </form>
+      </section>
+      <footer>An experiment by <a href="https://spatie.be">Spatie</a>.<br>Built with Laravel for Rust.</footer>
+    </aside>
+  </main>
+  <noscript>This canvas needs JavaScript to connect and place pixels.</noscript>
+  <script type="module">
+    const $ = id => document.getElementById(id);
+    const view = $('viewport'), canvas = $('canvas'), context = canvas.getContext('2d');
+    const names = ['White','Light gray','Gray','Black','Pink','Red','Orange','Brown','Yellow','Lime','Green','Cyan','Blue','Deep blue','Lilac','Purple'];
+    let config;
+    try {
+      const response = await fetch('/canvas/config');
+      if (!response.ok) throw new Error('Config request failed');
+      config = await response.json();
+    } catch {
+      $('connection').textContent = 'Could not connect';
+      $('status').textContent = 'Reload to try again.';
+      throw new Error('Unable to load canvas configuration');
+    }
+    const size = config.size, pixels = new Uint8Array(size * size), image = context.createImageData(size, size);
+    const colors = config.palette.map(hex => [parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16),255]);
+    let selected = 5, scale = 1, offsetX = 0, offsetY = 0, tool = 'draw', socket, ready = false, deadline = 0, pending = false, retry = 500;
+    let pointer, hover, fitted = false;
+    const pointers = new Map();
+    let pinch;
+    config.palette.forEach((color, index) => {
+      const button = document.createElement('button');
+      button.className = 'swatch'; button.type = 'button';
+      button.style.setProperty('--swatch', color);
+      button.style.setProperty('--check', [3,5,7,12,13,15].includes(index) ? '#fff' : '#222');
+      button.setAttribute('aria-label', names[index]); button.title = names[index];
+      button.setAttribute('aria-pressed', String(index === selected));
+      button.onclick = () => {
+        selected = index;
+        [...$('palette').children].forEach((swatch, i) => swatch.setAttribute('aria-pressed', String(i === index)));
+        $('selection').textContent = `${names[index]} · ${color}`;
+        cursor();
+      };
+      $('palette').append(button);
+    });
+    function render() {
+      pixels.forEach((color, index) => image.data.set(colors[color], index * 4));
+      context.putImageData(image, 0, 0);
+    }
+    function transform() {
+      canvas.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${scale})`;
+      $('zoom').textContent = `${Math.round(scale * 100)}%`;
+      cursor();
+    }
+    function fit() {
+      scale = Math.min((view.clientWidth - 40) / size, (view.clientHeight - 40) / size);
+      offsetX = (view.clientWidth - size * scale) / 2; offsetY = (view.clientHeight - size * scale) / 2;
+      transform(); fitted = true;
+    }
+    function zoom(factor, x = view.clientWidth / 2, y = view.clientHeight / 2) {
+      const next = Math.max(.25, Math.min(40, scale * factor));
+      offsetX = x - (x - offsetX) * next / scale; offsetY = y - (y - offsetY) * next / scale;
+      scale = next; transform();
+    }
+    function position(event) {
+      const rect = view.getBoundingClientRect();
+      return { x: event.clientX - rect.left - view.clientLeft, y: event.clientY - rect.top - view.clientTop };
+    }
+    function pixel(point) { return { x: Math.floor((point.x - offsetX) / scale), y: Math.floor((point.y - offsetY) / scale) }; }
+    function cursor() {
+      const p = hover && pixel(hover), valid = p && p.x >= 0 && p.y >= 0 && p.x < size && p.y < size;
+      $('cursor').style.display = valid && tool === 'draw' && !pointer?.dragged ? 'block' : 'none';
+      if (!valid) { $('coordinates').textContent = 'x — / y —'; return; }
+      $('coordinates').textContent = `x ${p.x} / y ${p.y}`;
+      Object.assign($('cursor').style, {left: `${offsetX + p.x * scale}px`, top: `${offsetY + p.y * scale}px`, width: `${Math.max(scale, 2)}px`, height: `${Math.max(scale, 2)}px`, background: config.palette[selected]});
+    }
+    function status() {
+      const remaining = Math.max(0, deadline - performance.now());
+      $('status').textContent = !ready ? 'Reconnecting…' : pending ? 'Placing pixel…' : remaining ? `Next pixel in ${(remaining / 1000).toFixed(1)}s` : 'Ready to place';
+      $('place').disabled = !ready || pending || remaining > 0;
+    }
+    function place(x, y) {
+      if (!ready || pending || performance.now() < deadline || !Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= size || y >= size) return;
+      const index = y * size + x;
+      socket.send(new Uint8Array([index & 255, (index >> 8) & 255, (index >> 16) & 255, selected]));
+      pending = true; status();
+      $('x').value = x; $('y').value = y;
+    }
+    function connect() {
+      socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`);
+      socket.binaryType = 'arraybuffer';
+      socket.onmessage = ({data}) => {
+        const bytes = new Uint8Array(data);
+        if (bytes[0] === 0 && bytes.length === size * size + 1) {
+          pixels.set(bytes.subarray(1)); render(); ready = true; retry = 500;
+          $('connection').textContent = 'Live'; $('connection').dataset.live = 'true';
+          if (!fitted) fit(); status();
+        } else if (bytes[0] === 1) {
+          for (let i = 1; i + 3 < bytes.length; i += 4) {
+            const index = bytes[i] | bytes[i+1] << 8 | bytes[i+2] << 16;
+            pixels[index] = bytes[i+3];
+            context.fillStyle = config.palette[bytes[i+3]];
+            context.fillRect(index % size, Math.floor(index / size), 1, 1);
+          }
+        } else if (bytes[0] === 2) {
+          pending = false; deadline = performance.now() + (bytes[1] | bytes[2] << 8); status();
+        }
+      };
+      socket.onclose = () => {
+        ready = false; pending = false; $('connection').textContent = 'Reconnecting…'; $('connection').dataset.live = 'false'; status();
+        setTimeout(connect, retry + Math.random() * 300); retry = Math.min(retry * 2, 10000);
+      };
+      socket.onerror = () => socket.close();
+    }
+    view.onpointerdown = event => {
+      if (event.button !== 0 && event.button !== 1) return;
+      event.preventDefault();
+      const p = position(event); pointers.set(event.pointerId, p); view.setPointerCapture(event.pointerId);
+      pointer = { ...p, last: p, dragged: false, pan: tool === 'pan' || event.button === 1, id: event.pointerId };
+      if (pointers.size === 2) { const [a,b] = [...pointers.values()]; pinch = Math.hypot(a.x-b.x, a.y-b.y); pointer.dragged = true; }
+    };
+    view.onpointermove = event => {
+      hover = position(event);
+      if (pointers.has(event.pointerId)) pointers.set(event.pointerId, hover);
+      if (pointers.size === 2) {
+        const [a,b] = [...pointers.values()], distance = Math.hypot(a.x-b.x, a.y-b.y);
+        if (pinch && distance) zoom(distance / pinch, (a.x+b.x)/2, (a.y+b.y)/2);
+        pinch = distance; return;
+      }
+      if (pointer && pointer.id === event.pointerId) {
+        if (Math.hypot(hover.x-pointer.x, hover.y-pointer.y) > 4) pointer.dragged = true;
+        if (pointer.dragged || pointer.pan) { offsetX += hover.x-pointer.last.x; offsetY += hover.y-pointer.last.y; transform(); }
+        pointer.last = hover; view.dataset.dragging = String(pointer.dragged);
+      }
+      cursor();
+    };
+    view.onpointerup = event => {
+      if (pointer && pointer.id === event.pointerId && !pointer.dragged && !pointer.pan && !pinch) { const p = pixel(position(event)); place(p.x, p.y); }
+      pointers.delete(event.pointerId); pointer = null; pinch = null; view.dataset.dragging = 'false'; cursor();
+    };
+    view.onpointercancel = event => { pointers.delete(event.pointerId); pointer = null; pinch = null; view.dataset.dragging = 'false'; };
+    view.onpointerleave = () => { hover = null; cursor(); };
+    view.addEventListener('wheel', event => { event.preventDefault(); const p = position(event); zoom(Math.exp(-event.deltaY * .002), p.x, p.y); }, { passive: false });
+    ['draw','pan'].forEach(id => $(id).onclick = () => {
+      tool = id; view.dataset.tool = id;
+      ['draw','pan'].forEach(name => $(name).setAttribute('aria-pressed', String(name === id))); cursor();
+    });
+    $('in').onclick = () => zoom(1.5); $('out').onclick = () => zoom(1/1.5); $('fit').onclick = fit;
+    $('coordinate-form').onsubmit = event => { event.preventDefault(); place(Number($('x').value), Number($('y').value)); };
+    new ResizeObserver(() => { if (fitted) fit(); }).observe(view);
+    setInterval(status, 100); connect();
+  </script>
+</body>
+</html>
