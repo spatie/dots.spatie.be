@@ -23,11 +23,9 @@ fn history_app() -> Application {
 }
 
 #[laravel::test(app = history_app)]
-async fn hourly_captures_keep_exact_pixels_across_hour_boundaries_and_restarts(
-    app: Application,
-) -> laravel::Result<()> {
+async fn captures_keep_exact_pixels_across_the_schedule_change_and_restarts(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
-    app.travel_to("2026-12-04T23:59:59Z".parse::<Timestamp>()?);
+    app.travel_to("2026-12-04T22:59:59Z".parse::<Timestamp>()?);
     let first = laravel::now().timestamp().as_second();
     let canvas = app.resolve::<Canvas>().await;
     canvas.place(&[3, 2, 3, 12, 143, 208, 3, 15]).await?;
@@ -50,7 +48,8 @@ async fn hourly_captures_keep_exact_pixels_across_hour_boundaries_and_restarts(
     restored.capture(&canvas).await?;
     let page = restored.page(1).await;
     assert_eq!(page["captures"], json!([first + 1, first]));
-    assert_eq!(page["next_capture_at"], first + 3601);
+    assert_eq!(page["next_capture_at"], first + 1801);
+    assert_eq!(page["capture_interval_seconds"], 1800);
     let reloaded = CanvasHistory::load().await?;
     assert_eq!(reloaded.page(1).await["captures"], page["captures"]);
     assert!(reloaded.image(first + 2).await.is_err());
@@ -69,6 +68,81 @@ async fn hourly_captures_keep_exact_pixels_across_hour_boundaries_and_restarts(
     app.get(format!("/history/images/{}", first + 2))
         .await
         .assert_not_found();
+    Ok(())
+}
+
+#[laravel::test(app = history_app)]
+async fn captures_use_ten_minute_slots_today_and_half_hour_slots_after_brussels_midnight(
+    app: Application,
+) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let history = app.resolve::<CanvasHistory>().await;
+    let canvas = app.resolve::<Canvas>().await;
+    app.travel_to("2026-12-04T12:09:59Z".parse::<Timestamp>()?);
+    let first = laravel::now().timestamp().as_second();
+    history.capture(&canvas).await?;
+    assert_eq!(history.page(1).await["next_capture_at"], first + 1);
+    assert_eq!(history.page(1).await["capture_interval_seconds"], 600);
+    app.travel(1.second());
+    history.capture(&canvas).await?;
+    history.capture(&canvas).await?;
+    assert_eq!(history.page(1).await["captures"], json!([first + 1, first]));
+    assert_eq!(history.page(1).await["next_capture_at"], first + 601);
+
+    app.travel_to("2026-12-04T23:00:00Z".parse::<Timestamp>()?);
+    history.capture(&canvas).await?;
+    let midnight = laravel::now().timestamp().as_second();
+    app.travel(10.minutes());
+    history.capture(&canvas).await?;
+    assert_eq!(history.page(1).await["total"], 3);
+    assert_eq!(history.page(1).await["next_capture_at"], midnight + 1800);
+    app.travel(20.minutes());
+    history.capture(&canvas).await?;
+    assert_eq!(history.page(1).await["total"], 4);
+    assert_eq!(history.page(1).await["next_capture_at"], midnight + 3600);
+    Ok(())
+}
+
+#[laravel::test(app = history_app)]
+async fn captures_older_than_six_calendar_months_are_hidden_and_deleted_even_between_captures(
+    app: Application,
+) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    app.travel_to("2026-12-04T12:15:00Z".parse::<Timestamp>()?);
+    let expired = "2026-06-04T12:14:59Z".parse::<Timestamp>()?.as_second();
+    let boundary = expired + 1;
+    let latest = "2026-12-04T12:10:00Z".parse::<Timestamp>()?.as_second();
+    storage::put(
+        "history/index-v1.json",
+        serde_json::to_vec(&[expired, boundary, latest])?,
+    )
+    .await?;
+    for at in [expired, boundary, latest] {
+        storage::put(&format!("history/{at}.png"), "capture").await?;
+    }
+    let history = app.resolve::<CanvasHistory>().await;
+    let canvas = app.resolve::<Canvas>().await;
+    app.get("/history/captures")
+        .await
+        .assert_ok()
+        .assert_json(json!({"captures": [latest, boundary], "total": 2}));
+    app.get(format!("/history/images/{expired}")).await.assert_not_found();
+    history.capture(&canvas).await?;
+    assert!(storage::get(&format!("history/{expired}.png")).await.is_err());
+    assert_eq!(
+        storage::get(&format!("history/{boundary}.png")).await?.as_ref(),
+        b"capture"
+    );
+    assert_eq!(
+        storage::json::<Vec<i64>>("history/index-v1.json").await?,
+        vec![boundary, latest]
+    );
+    assert_eq!(CanvasHistory::load().await?.page(1).await["total"], 2);
+
+    app.travel(1.second());
+    history.capture(&canvas).await?;
+    assert!(storage::get(&format!("history/{boundary}.png")).await.is_err());
+    assert_eq!(history.page(1).await["captures"], json!([latest]));
     Ok(())
 }
 
