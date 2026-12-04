@@ -528,9 +528,11 @@
       }
       #palette {
         display: grid;
-        grid-template-columns: repeat(17, minmax(0, 1fr));
+        grid-template-columns: repeat(17, minmax(44px, 1fr));
         gap: 10px;
-        padding-bottom: 4px;
+        overflow-x: auto;
+        margin: -4px;
+        padding: 4px 4px 7px;
       }
       .swatch,
       .custom-color {
@@ -706,11 +708,6 @@
           display: none;
         }
       }
-      @media (max-width: 1000px) {
-        #palette {
-          grid-template-columns: repeat(9, minmax(0, 1fr));
-        }
-      }
       @media (max-width: 900px) {
         header p {
           max-width: 150px;
@@ -864,9 +861,6 @@
         #selection {
           font-size: 10px;
         }
-        #palette {
-          grid-template-columns: repeat(9, minmax(0, 1fr));
-        }
       }
       @media (max-width: 480px) {
         .about-heading {
@@ -893,7 +887,6 @@
           padding: 12px 18px;
         }
         #palette {
-          grid-template-columns: repeat(6, minmax(0, 1fr));
           gap: 5px;
         }
         .navigation .divider {
@@ -1488,7 +1481,7 @@
             presenceDirty = true;
             $("connection").dataset.live = "true";
             if (!initialized) {
-              center(target);
+              fit();
               initialized = true;
             } else feedback("");
             status();
