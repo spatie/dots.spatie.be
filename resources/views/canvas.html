@@ -59,8 +59,11 @@
       input:focus-visible,
       #viewport:focus-visible,
       a:focus-visible {
-        outline: 3px solid var(--ink);
-        outline-offset: 4px;
+        outline: 2px solid var(--ink);
+        outline-offset: 2px;
+      }
+      input[aria-invalid="true"] {
+        border-color: #a13219;
       }
       button:disabled {
         cursor: default;
@@ -402,20 +405,13 @@
         font-size: 10px;
       }
       #feedback {
-        position: absolute;
-        left: 50%;
-        bottom: 22px;
-        transform: translateX(-50%);
-        width: max-content;
-        max-width: calc(100% - 420px);
         margin: 0;
-        padding: 10px 14px;
-        background: var(--panel);
-        border: 2px solid var(--ink);
-        box-shadow: 3px 3px 0 var(--ink);
+        max-width: 540px;
+        min-height: 3em;
+        display: flex;
+        align-items: center;
+        color: var(--muted);
         font-size: 11px;
-        text-align: center;
-        pointer-events: none;
       }
       #feedback[data-kind="error"] {
         color: #a13219;
@@ -496,17 +492,9 @@
         gap: 18px;
         margin-top: 14px;
       }
-      .hint {
-        margin: 0;
-        color: var(--muted);
-        font-size: 10px;
-      }
-      .hint strong {
-        color: var(--ink);
-        font-weight: 600;
-      }
       #coordinate-form {
         display: flex;
+        flex-shrink: 0;
         align-items: center;
         gap: 6px;
       }
@@ -588,9 +576,6 @@
         .navigation button {
           padding: 0 8px;
         }
-        .hint {
-          max-width: 300px;
-        }
       }
       @media (max-width: 700px) {
         header {
@@ -671,11 +656,7 @@
           font-size: 11px;
         }
         #feedback {
-          left: 50%;
-          bottom: 105px;
-          max-width: calc(100% - 28px);
-          padding: 7px 10px;
-          font-size: 10px;
+          max-width: none;
         }
         .dock {
           padding: 12px 14px max(15px, env(safe-area-inset-bottom));
@@ -698,9 +679,9 @@
         }
         .dock-bottom {
           margin-top: 12px;
-        }
-        .hint {
-          display: none;
+          flex-direction: column;
+          align-items: stretch;
+          gap: 8px;
         }
         #coordinate-form {
           width: 100%;
@@ -854,7 +835,6 @@
             </div>
             <span>500 × 500</span>
           </div>
-          <p id="feedback" role="status">Pick a color. Drag on the canvas to draw.</p>
           <div class="canvas-stats">
             <strong id="painted">—</strong> pixels painted<span id="coordinates"
               >x 250 / y 250</span
@@ -869,10 +849,9 @@
             </div>
             <div id="palette" role="group" aria-label="Colors"></div>
             <div class="dock-bottom">
-              <p class="hint">
-                <strong>Pencil</strong> for freehand · <strong>Line</strong> for straight strokes ·
-                <strong>Hand</strong> to move<br />Scroll / pinch to zoom. Your work is shared live.
-                No cooldown.
+              <p id="feedback" role="status">
+                Drag to draw. Choose Line for straight strokes or Hand to pan. Scroll or pinch to
+                zoom.
               </p>
               <form id="coordinate-form" aria-label="Paint by coordinate">
                 <div class="field">
@@ -886,6 +865,7 @@
                     value="250"
                     required
                     autocomplete="off"
+                    aria-describedby="feedback"
                   />
                 </div>
                 <div class="field">
@@ -899,6 +879,7 @@
                     value="250"
                     required
                     autocomplete="off"
+                    aria-describedby="feedback"
                   />
                 </div>
                 <button id="place" type="submit" disabled>Paint pixel</button>
@@ -1346,8 +1327,10 @@
           else if (!stroke.pan && tool === "draw" && valid(p) && valid(stroke.last))
             line(stroke.last, p, paint);
           if (!stroke.pan && ready) {
-            $("x").value = target.x;
-            $("y").value = target.y;
+            ["x", "y"].forEach((id) => {
+              $(id).value = target[id];
+              $(id).removeAttribute("aria-invalid");
+            });
             feedback("Keep drawing. Your strokes are shared live.");
           }
         }
@@ -1396,8 +1379,10 @@
             y: Math.max(0, Math.min(size - 1, target.y + y)),
           };
           hover = null;
-          $("x").value = target.x;
-          $("y").value = target.y;
+          ["x", "y"].forEach((id) => {
+            $(id).value = target[id];
+            $(id).removeAttribute("aria-invalid");
+          });
           center(target);
         } else if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
@@ -1429,6 +1414,26 @@
       $("in").onclick = () => zoom(1.5);
       $("out").onclick = () => zoom(1 / 1.5);
       $("fit").onclick = fit;
+      function coordinateFeedback() {
+        const invalid = $("coordinate-form").querySelector("input:invalid");
+        feedback(
+          invalid
+            ? `${invalid.id.toUpperCase()} must be a whole number from 0 to ${size - 1}.`
+            : "Coordinates ready. Press Enter or Paint pixel.",
+          invalid ? "error" : "",
+        );
+      }
+      ["x", "y"].forEach((id) => {
+        $(id).oninvalid = () => {
+          $(id).setAttribute("aria-invalid", "true");
+          coordinateFeedback();
+        };
+        $(id).oninput = () => {
+          if (!$(id).hasAttribute("aria-invalid")) return;
+          if ($(id).validity.valid) $(id).removeAttribute("aria-invalid");
+          coordinateFeedback();
+        };
+      });
       $("coordinate-form").onsubmit = (event) => {
         event.preventDefault();
         const p = { x: Number($("x").value), y: Number($("y").value) };
