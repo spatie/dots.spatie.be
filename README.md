@@ -24,11 +24,13 @@ cargo clippy --all-targets --all-features --locked -- -D warnings
 
 - One process owns a 500 × 500 byte array. The palette has 16 colors.
 - `/ws` sends a binary snapshot on connect, then broadcasts changes every 50 ms. Repeated changes to one pixel in a batch collapse to the last color.
-- Placement is limited to once every three seconds per encrypted cookie session, including across tabs and reconnects. Clearing cookies creates a new session; this is a POC, not bot protection.
-- The client draws accepted changes, reconnects with backoff, and resynchronizes from a full snapshot. Slow receivers also get a fresh snapshot.
+- Freehand drawing and straight lines have no pixel cooldown. The browser interpolates continuous strokes and sends compact batches of up to 1,024 pixels, with immediate local feedback.
+- Names and cursor positions are shared over the same WebSocket, updated at most 20 times per second. The online count measures connected tabs, not unique people. Names are unverified, limited to 24 characters, and remembered in the browser.
+- Live stats show the connected player count and the number of non-white pixels. Clearing a pixel with white decreases the painted count.
+- The client reconnects with backoff and resynchronizes from a full snapshot. Slow receivers also get a fresh snapshot. Unsynced optimistic strokes can be lost on disconnection.
 - A five-second server Ping keeps Cloud's proxy from closing idle connections. The browser responds with Pong automatically.
 - Dirty canvases are snapshotted every five seconds and on graceful shutdown. Boot loads the snapshot and refuses corrupt data or storage errors instead of silently starting over.
-- The page is plain HTML/CSS/JavaScript compiled into the Rust binary. Drag to pan, scroll/pinch to zoom, or place by coordinates using the keyboard.
+- The page is plain HTML/CSS/JavaScript compiled into the Rust binary. It has an isometric 8-bit style, a switchable flat view, a minimap, pencil/line/pan tools, and scroll/pinch zoom. Arrow keys move a keyboard target; Enter paints it. Coordinates offer another keyboard-accessible placement path.
 
 ### Binary protocol
 
@@ -36,10 +38,13 @@ All indices are row-major (`y * 500 + x`), unsigned, little-endian.
 
 | Direction | Bytes |
 | --- | --- |
-| Client → server | Three-byte pixel index, one-byte palette index |
+| Client → server (binary) | Repeated three-byte pixel indices and one-byte palette indices, 4–4,096 bytes |
+| Client → server (text) | JSON `{name, x, y, color}`; null coordinates hide a cursor |
 | Snapshot | `0`, then 250,000 palette bytes |
 | Batch | `1`, then repeated three-byte indices and one-byte colors |
-| Cooldown / placement acknowledgement | `2`, then two-byte remaining milliseconds |
+| Placement acknowledgement | `2` |
+| Presence and stats | `3`, then UTF-8 JSON `{visitors: [{id, name, x, y, color}], painted}` |
+| Connection identity | `4`, then a four-byte connection ID |
 
 ## Laravel Cloud
 
@@ -53,6 +58,6 @@ DNS at DigitalOcean is an A record for `dots.spatie.be` pointing to Cloud's assi
 
 ### POC limits
 
-Snapshots are not a write-ahead log. A crash can lose changes since the last successful snapshot, normally up to five seconds. Rolling deployment overlap can also lose the last unsnapshotted edits; avoid drawing during deploys. Session cooldowns restart with the process. This is intended for a small experiment, not hostile traffic or r/place-scale concurrency.
+Snapshots are not a write-ahead log. A crash can lose changes since the last successful snapshot, normally up to five seconds. Rolling deployment overlap can also lose the last unsnapshotted edits; avoid drawing during deploys. Presence resets with the process. Drawing is deliberately unrestricted, with no accounts or moderation. This is intended for a small experiment, not hostile traffic or r/place-scale concurrency.
 
-Cloud's HTTP upgrade and binary frames were tested on the deployed app. A connection without traffic closed after roughly 20 seconds. Two app connections stayed open for 130 seconds with 28 native server Pings and no application traffic. Browser clients synchronized pixels in both directions, and a fresh browser load after a successful redeploy restored the saved red, blue, and green pixels from object storage. No managed broadcasting service is used.
+Cloud's HTTP upgrade and binary frames were tested on the deployed app. A connection without traffic closed after roughly 20 seconds. Two app connections stayed open for 310 seconds with 63 native server Pings each and no application traffic. Browser clients synchronized pixels in both directions, and a fresh browser load after a successful redeploy restored saved pixels from object storage. No managed broadcasting service is used.

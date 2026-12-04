@@ -20,7 +20,7 @@ async fn the_canvas_and_palette_are_available(app: Application) {
     app.get("/canvas/config")
         .await
         .assert_ok()
-        .assert_json(json!({ "size": 500, "cooldown": 3000 }));
+        .assert_json(json!({ "size": 500 }));
 }
 
 #[laravel::test(app = storage_app)]
@@ -31,11 +31,11 @@ async fn placements_are_batched_and_new_clients_receive_the_current_canvas(_app:
     assert_eq!(initial.len(), 250_001);
     assert!(initial.iter().all(|&byte| byte == 0));
 
-    canvas.place("alice", 197_123, 12).await?;
-    canvas.place("bob", 257, 6).await?;
-    canvas.place("carol", 197_123, 15).await?;
+    canvas.place(&[3, 2, 3, 12, 1, 1, 0, 6]).await?;
+    canvas.place(&[3, 2, 3, 15]).await?;
     assert!(changes.try_recv().is_err());
     canvas.flush().await;
+    let _presence = changes.recv().await.unwrap();
     assert_eq!(&changes.recv().await.unwrap()[..], &[1, 1, 1, 0, 6, 3, 2, 3, 15]);
 
     let (snapshot, _) = canvas.subscribe().await;
@@ -44,30 +44,57 @@ async fn placements_are_batched_and_new_clients_receive_the_current_canvas(_app:
 }
 
 #[laravel::test(app = storage_app)]
-async fn cooldown_is_shared_across_connections_of_one_session_but_not_other_clients(
+async fn strokes_are_unrestricted_and_invalid_batches_are_rejected_atomically(
     _app: Application,
 ) -> laravel::Result<()> {
     storage::fake("local")?;
     let canvas = Canvas::load().await?;
-    canvas.place("alice", 499, 5).await?;
-    let _reconnected = canvas.subscribe().await;
-    assert!(matches!(
-        canvas.place("alice", 500, 7).await,
-        Err(PlacementError::Cooldown(1..=3000))
-    ));
-    canvas.place("bob", 500, 7).await?;
-    assert!(matches!(
-        canvas.place("invalid", 250_000, 0).await,
-        Err(PlacementError::Invalid)
-    ));
-    assert!(matches!(
-        canvas.place("invalid", 249_999, 16).await,
-        Err(PlacementError::Invalid)
-    ));
-    tokio::time::sleep(std::time::Duration::from_millis(3010)).await;
-    canvas.place("alice", 249_999, 15).await?;
+    canvas.place(&[243, 1, 0, 5]).await?;
+    canvas.place(&[244, 1, 0, 7]).await?;
+    for invalid in [
+        vec![],
+        vec![0, 0, 0],
+        vec![0; 4100],
+        vec![245, 1, 0, 6, 144, 208, 3, 0],
+        vec![245, 1, 0, 6, 143, 208, 3, 16],
+    ] {
+        assert!(matches!(canvas.place(&invalid).await, Err(PlacementError::Invalid)));
+    }
+    canvas.place(&[143, 208, 3, 15]).await?;
     let (snapshot, _) = canvas.subscribe().await;
-    assert_eq!((snapshot[500], snapshot[501], snapshot[250_000]), (5, 7, 15));
+    assert_eq!(
+        (snapshot[500], snapshot[501], snapshot[502], snapshot[250_000]),
+        (5, 7, 0, 15)
+    );
+    Ok(())
+}
+
+#[laravel::test(app = storage_app)]
+async fn presence_shares_names_positions_counts_and_painted_pixels(_app: Application) -> laravel::Result<()> {
+    storage::fake("local")?;
+    let canvas = Canvas::load().await?;
+    let alice = canvas.join().await;
+    let bob = canvas.join().await;
+    assert_ne!(alice, bob);
+    assert!(canvas.update_visitor(alice, " Alice\n ", Some((123, 394)), 12).await);
+    assert!(!canvas.update_visitor(bob, "Bob", Some((500, 0)), 12).await);
+    canvas.place(&[3, 2, 3, 12, 1, 1, 0, 6]).await?;
+    canvas.place(&[1, 1, 0, 7]).await?;
+    let presence = canvas.presence().await;
+    let data: serde_json::Value = serde_json::from_slice(&presence[1..])?;
+    assert_eq!(data["painted"], 2);
+    assert_eq!(data["visitors"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        data["visitors"][0],
+        json!({"id":alice,"name":"Alice","x":123,"y":394,"color":12})
+    );
+    canvas.leave(alice).await;
+    canvas.place(&[1, 1, 0, 0]).await?;
+    let presence = canvas.presence().await;
+    let data: serde_json::Value = serde_json::from_slice(&presence[1..])?;
+    assert_eq!(data["painted"], 1);
+    assert_eq!(data["visitors"].as_array().unwrap().len(), 1);
+    assert_eq!(data["visitors"][0]["id"], bob);
     Ok(())
 }
 
@@ -77,7 +104,7 @@ async fn snapshots_restore_pixels_and_corrupt_snapshots_are_not_silently_reset(
 ) -> laravel::Result<()> {
     storage::fake("local")?;
     let canvas = Canvas::load().await?;
-    canvas.place("alice", 179_432, 11).await?;
+    canvas.place(&[232, 188, 2, 11]).await?;
     canvas.snapshot().await?;
     let restored = Canvas::load().await?;
     let (snapshot, _) = restored.subscribe().await;
