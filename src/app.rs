@@ -2,7 +2,10 @@ use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
 use laravel::prelude::*;
 
-use crate::{routes, services::canvas::Canvas};
+use crate::{
+    routes,
+    services::{canvas::Canvas, canvas_history::CanvasHistory},
+};
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
@@ -11,6 +14,7 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_services(|app| {
             app.singleton(async |_| Canvas::load().await);
+            app.singleton(async |_| CanvasHistory::load().await);
         })
         .booted(async |app| {
             app.resolve::<Canvas>().await?;
@@ -29,6 +33,14 @@ pub fn configure() -> ApplicationBuilder {
                 .every(5.seconds(), async |canvas: Inject<Canvas>| canvas.snapshot().await)
                 .when(|host| host.is_server())
                 .run_on_shutdown();
+            ticks
+                .every(
+                    1.minute(),
+                    async |canvas: Inject<Canvas>, history: Inject<CanvasHistory>| history.capture(&canvas).await,
+                )
+                .name("capture-canvas-history")
+                .when(|host| host.is_server())
+                .immediately();
         })
 }
 

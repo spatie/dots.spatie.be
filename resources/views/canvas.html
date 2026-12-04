@@ -6,23 +6,35 @@
     <meta name="theme-color" content="#f6e65c" />
     <meta
       name="description"
-      content="A shared pixel playground. Draw together, see other players, and leave your mark on a live 500 × 500 canvas."
+      content="A shared pixel playground. Draw together, see other players, and leave your mark on a live 1,000 × 1,000 canvas."
     />
     <title>Dots · The shared pixel playground</title>
     <link rel="canonical" href="https://dots.spatie.be" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://dots.spatie.be" />
     <meta property="og:title" content="Dots · Draw something together" />
-    <meta property="og:description" content="A shared pixel playground. Pick a color and draw together in real time." />
+    <meta
+      property="og:description"
+      content="A shared pixel playground. Pick a color and draw together in real time."
+    />
     <meta property="og:image" content="https://dots.spatie.be/og-image.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="An orange Rust crab on an isometric pixel canvas, beside the Dots wordmark and Flare logo." />
+    <meta
+      property="og:image:alt"
+      content="An orange Rust crab on an isometric pixel canvas, beside the Dots wordmark and Flare logo."
+    />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Dots · Draw something together" />
-    <meta name="twitter:description" content="A shared pixel playground. Pick a color and draw together in real time." />
+    <meta
+      name="twitter:description"
+      content="A shared pixel playground. Pick a color and draw together in real time."
+    />
     <meta name="twitter:image" content="https://dots.spatie.be/og-image.jpg" />
-    <meta name="twitter:image:alt" content="An orange Rust crab on an isometric pixel canvas, beside the Dots wordmark and Flare logo." />
+    <meta
+      name="twitter:image:alt"
+      content="An orange Rust crab on an isometric pixel canvas, beside the Dots wordmark and Flare logo."
+    />
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48 64x64" />
     <link rel="icon" type="image/png" href="/favicon.png" sizes="512x512" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -198,6 +210,26 @@
       #about-open svg {
         width: 16px;
         height: 16px;
+      }
+      .history-link {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        min-height: 44px;
+        flex: none;
+        color: inherit;
+        text-decoration: none;
+        font-size: 11px;
+      }
+      .history-link strong {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .history-link > span {
+        font-size: 10px;
+      }
+      #capture-countdown {
+        font-variant-numeric: tabular-nums;
       }
       main {
         display: flex;
@@ -441,6 +473,9 @@
       }
       .canvas-stats strong {
         font-size: 13px;
+      }
+      .changed-stat {
+        display: block;
       }
       #coordinates {
         display: block;
@@ -750,7 +785,8 @@
           gap: 10px;
         }
         .flare-promo {
-          grid-column: 1 / -1;
+          grid-column: 1;
+          grid-row: 2;
           justify-self: start;
           min-height: 44px;
           padding: 0;
@@ -769,6 +805,15 @@
         }
         .flare-copy strong {
           font-size: 14px;
+        }
+        .flare-copy > span {
+          display: none;
+        }
+        .history-link {
+          grid-column: 2;
+          grid-row: 2;
+          justify-self: end;
+          align-items: end;
         }
         #about-open {
           width: 44px;
@@ -968,9 +1013,20 @@
             <span class="about-label">How it works</span>
           </button>
         </div>
-        <a class="flare-promo" href="https://flareapp.io/rust" target="_blank" rel="noopener noreferrer">
+        <a class="history-link" href="/history">
+          <strong>Board history ↗</strong>
+          <span id="capture-label">Next capture in <span id="capture-countdown">—:—</span></span>
+        </a>
+        <a
+          class="flare-promo"
+          href="https://flareapp.io/rust"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
           <img src="/flare.svg" width="42" height="64" alt="" />
-          <span class="flare-copy"><strong>Flare</strong><span>Ready for Rust errors. ↗</span></span>
+          <span class="flare-copy"
+            ><strong>Flare</strong><span>Ready for Rust errors. ↗</span></span
+          >
         </a>
       </header>
       <main>
@@ -1068,12 +1124,16 @@
               <canvas id="minimap" width="500" height="500"></canvas>
               <div id="map-window"></div>
             </div>
-            <span>500 × 500</span>
+            <span id="dimensions">1,000 × 1,000</span>
           </div>
           <div class="canvas-stats">
-            <strong id="painted">—</strong> pixels painted<span id="coordinates"
-              >x 250 / y 250</span
+            <strong id="painted">—</strong> pixels painted
+            <span
+              class="changed-stat"
+              title="Actual color changes since this counter was introduced. Repainting the same color doesn’t count."
+              ><strong id="changed">—</strong> pixel changes</span
             >
+            <span id="coordinates">x 500 / y 500</span>
           </div>
         </section>
         <section class="dock" aria-label="Drawing controls">
@@ -1084,9 +1144,7 @@
             </div>
             <div id="palette" role="group" aria-label="Colors"></div>
             <div class="dock-bottom">
-              <p id="feedback" role="status">
-                Drag to draw. Scroll or pinch to zoom.
-              </p>
+              <p id="feedback" role="status">Drag to draw. Scroll or pinch to zoom.</p>
               <form id="coordinate-form" aria-label="Paint by coordinate">
                 <div class="field">
                   <label for="x">X</label
@@ -1133,8 +1191,8 @@
         </form>
       </div>
       <p class="about-intro" id="about-intro">
-        Everyone draws on the same 500 × 500 canvas. Pick one of 16 colors and drag to draw. There
-        are no accounts or pixel cooldowns.
+        Everyone draws on the same 1,000 × 1,000 canvas. Pick one of 16 colors and drag to draw.
+        There are no accounts or pixel cooldowns.
       </p>
       <div class="about-content">
         <section aria-labelledby="about-drawing">
@@ -1156,7 +1214,7 @@
           <h3 id="about-rust">Inside the Rust process</h3>
           <p>
             Built with Laravel for Rust on Laravel Cloud. A single running process keeps the canvas
-            in memory: one byte per pixel, 250 KB in total.
+            in memory: one byte per pixel, 1 MB in total.
           </p>
           <p>
             A raw WebSocket sends you the current canvas when you join. Pixel changes are then
@@ -1220,6 +1278,14 @@
       const size = config.size,
         pixels = new Uint8Array(size * size),
         image = context.createImageData(size, size);
+      for (const id of ["canvas", "preview", "minimap"]) {
+        $(id).width = $(id).height = size;
+      }
+      for (const id of ["x", "y"]) {
+        $(id).max = size - 1;
+        $(id).value = Math.floor(size / 2);
+      }
+      $("dimensions").textContent = `${size.toLocaleString()} × ${size.toLocaleString()}`;
       const colors = config.palette.map((hex) => [
         parseInt(hex.slice(1, 3), 16),
         parseInt(hex.slice(3, 5), 16),
@@ -1245,7 +1311,7 @@
         viewportHeight = 0,
         pendingAcks = 0,
         sentAt = 0;
-      let target = { x: 250, y: 250 },
+      let target = { x: Math.floor(size / 2), y: Math.floor(size / 2) },
         visitors = [],
         presenceDirty = true;
       const outgoing = new Map(),
@@ -1346,9 +1412,16 @@
         transform();
       }
       function fit() {
-        scale = Math.min((view.clientWidth - 70) / size, (view.clientHeight - 150) / size);
-        center({ x: 249.5, y: 249.5 });
-        offsetY -= 24;
+        const narrow = matchMedia("(max-width: 700px)").matches;
+        const top = narrow
+          ? document.querySelector(".player").offsetTop +
+            document.querySelector(".player").offsetHeight +
+            16
+          : 51;
+        const bottom = narrow ? document.querySelector(".canvas-stats").offsetHeight + 28 : 99;
+        scale = Math.min((view.clientWidth - 70) / size, (view.clientHeight - top - bottom) / size);
+        center({ x: (size - 1) / 2, y: (size - 1) / 2 });
+        offsetY += (top - bottom) / 2;
         transform();
         fitted = true;
         feedback("Draw at any zoom. Scroll or pinch for a closer look.");
@@ -1512,6 +1585,7 @@
             $("online").textContent =
               `${visitors.length} ${visitors.length === 1 ? "player" : "players"} online`;
             $("painted").textContent = presence.painted.toLocaleString();
+            $("changed").textContent = presence.changed.toLocaleString();
             drawVisitors();
           } else if (bytes[0] === 4) {
             self = new DataView(bytes.buffer).getUint32(1, true);
@@ -1771,6 +1845,51 @@
       });
       setInterval(flush, 50);
       connect();
+    </script>
+    <script>
+      (() => {
+        const label = document.getElementById("capture-label");
+        const countdown = document.getElementById("capture-countdown");
+        let deadline = null,
+          syncing = false,
+          lastSync = 0;
+        async function sync() {
+          if (syncing) return;
+          syncing = true;
+          lastSync = performance.now();
+          try {
+            const response = await fetch("/history/captures", {
+              headers: { Accept: "application/json" },
+            });
+            if (!response.ok) throw new Error("History unavailable");
+            const data = await response.json();
+            deadline = performance.now() + (data.next_capture_at - data.server_time) * 1000;
+            label.replaceChildren("Next capture in ", countdown);
+          } catch {
+            deadline = null;
+            label.textContent = "Browse hourly captures";
+          } finally {
+            syncing = false;
+          }
+        }
+        function updateCountdown() {
+          if (document.hidden) return;
+          if (deadline !== null) {
+            const remaining = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+            if (remaining === 0) label.textContent = "Saving capture…";
+            else {
+              label.replaceChildren("Next capture in ", countdown);
+              countdown.textContent = `${String(Math.floor(remaining / 60)).padStart(2, "0")}:${String(remaining % 60).padStart(2, "0")}`;
+            }
+            if (remaining === 0 && performance.now() - lastSync >= 15000) sync();
+          } else if (performance.now() - lastSync >= 60000) sync();
+        }
+        document.addEventListener("visibilitychange", () => {
+          if (!document.hidden) sync();
+        });
+        setInterval(updateCountdown, 1000);
+        sync().then(updateCountdown);
+      })();
     </script>
   </body>
 </html>

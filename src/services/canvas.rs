@@ -5,12 +5,12 @@ use laravel::storage;
 use serde_json::json;
 use tokio::sync::{Mutex, broadcast};
 
-pub const SIZE: usize = 500;
+pub const SIZE: usize = 1000;
 pub const PALETTE: [&str; 16] = [
     "#ffffff", "#e4e4e4", "#888888", "#222222", "#ffa7d1", "#e50000", "#e59500", "#a06a42", "#e5d900", "#94e044",
     "#02be01", "#00d3dd", "#0083c7", "#0000ea", "#cf6ee4", "#820080",
 ];
-const SNAPSHOT: &str = "canvas-v1.bin";
+const SNAPSHOT: &str = "canvas-v2.bin";
 
 pub struct Canvas {
     state: Mutex<State>,
@@ -24,8 +24,8 @@ struct State {
     next_visitor: u32,
     presence_dirty: bool,
     painted: usize,
-    revision: u64,
-    saved_revision: u64,
+    changed: u64,
+    saved_changed: Option<u64>,
 }
 
 struct Visitor {
@@ -41,7 +41,7 @@ impl State {
         }).collect();
         let mut bytes = vec![3];
         bytes.extend_from_slice(
-            json!({"visitors": visitors, "painted": self.painted})
+            json!({"visitors": visitors, "painted": self.painted, "changed": self.changed})
                 .to_string()
                 .as_bytes(),
         );
@@ -57,9 +57,18 @@ pub enum PlacementError {
 
 impl Canvas {
     pub async fn load() -> laravel::Result<Self> {
-        let pixels = match storage::get(SNAPSHOT).await {
-            Ok(bytes) => bytes.to_vec(),
-            Err(error) if error.is::<storage::NotFound>() => vec![0; SIZE * SIZE],
+        let (pixels, changed, saved_changed) = match storage::get(SNAPSHOT).await {
+            Ok(bytes) if bytes.len() == 8 + SIZE * SIZE => {
+                let changed = u64::from_le_bytes(bytes[..8].try_into()?);
+                (bytes[8..].to_vec(), changed, Some(changed))
+            }
+            Ok(_) => {
+                return Err(laravel::abort_with(
+                    500,
+                    "Canvas snapshot is corrupt; refusing to overwrite it",
+                ));
+            }
+            Err(error) if error.is::<storage::NotFound>() => (load_original_canvas().await?, 0, None),
             Err(error) => return Err(error),
         };
         if pixels.len() != SIZE * SIZE || pixels.iter().any(|&color| color as usize >= PALETTE.len()) {
@@ -77,8 +86,8 @@ impl Canvas {
                 visitors: BTreeMap::new(),
                 next_visitor: 0,
                 presence_dirty: false,
-                revision: 0,
-                saved_revision: 0,
+                changed,
+                saved_changed,
             }),
             changes: broadcast::channel(64).0,
         })
@@ -91,6 +100,10 @@ impl Canvas {
         snapshot.push(0);
         snapshot.extend_from_slice(&state.pixels);
         (snapshot.into(), receiver)
+    }
+
+    pub async fn pixels(&self) -> Vec<u8> {
+        self.state.lock().await.pixels.clone()
     }
 
     pub async fn place(&self, data: &[u8]) -> Result<(), PlacementError> {
@@ -119,7 +132,7 @@ impl Canvas {
             }
             state.pixels[index] = color;
             state.pending.insert(index, color);
-            state.revision += 1;
+            state.changed += 1;
             state.presence_dirty = true;
         }
         Ok(())
@@ -188,17 +201,43 @@ impl Canvas {
     }
 
     pub async fn snapshot(&self) -> laravel::Result<()> {
-        let (pixels, revision) = {
+        let (snapshot, changed) = {
             let state = self.state.lock().await;
-            if state.revision == state.saved_revision {
+            if Some(state.changed) == state.saved_changed {
                 return Ok(());
             }
-            (state.pixels.clone(), state.revision)
+            let mut snapshot = Vec::with_capacity(8 + state.pixels.len());
+            snapshot.extend_from_slice(&state.changed.to_le_bytes());
+            snapshot.extend_from_slice(&state.pixels);
+            (snapshot, state.changed)
         };
 
-        storage::put(SNAPSHOT, pixels).await?;
-        self.state.lock().await.saved_revision = revision;
-        tracing::info!(revision, "Saved canvas snapshot");
+        storage::put(SNAPSHOT, snapshot).await?;
+        self.state.lock().await.saved_changed = Some(changed);
+        tracing::info!(changed, "Saved canvas snapshot");
         Ok(())
     }
+}
+
+async fn load_original_canvas() -> laravel::Result<Vec<u8>> {
+    let original = match storage::get("canvas-v1.bin").await {
+        Ok(bytes) => bytes,
+        Err(error) if error.is::<storage::NotFound>() => return Ok(vec![0; SIZE * SIZE]),
+        Err(error) => return Err(error),
+    };
+    let original_size = 500;
+    if original.len() != original_size * original_size {
+        return Err(laravel::abort_with(
+            500,
+            "Original canvas snapshot is corrupt; refusing to overwrite it",
+        ));
+    }
+
+    let mut pixels = vec![0; SIZE * SIZE];
+    let offset = (SIZE - original_size) / 2;
+    for (y, row) in original.chunks_exact(original_size).enumerate() {
+        let start = (y + offset) * SIZE + offset;
+        pixels[start..start + original_size].copy_from_slice(row);
+    }
+    Ok(pixels)
 }
