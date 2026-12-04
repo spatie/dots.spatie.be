@@ -2,6 +2,7 @@ use laravel::{
     storage, task,
     time::{Dates, ToSpan},
 };
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
@@ -13,59 +14,99 @@ const PAGE_SIZE: usize = 100;
 const HALF_HOURLY_FROM: i64 = 1_796_425_200;
 
 pub struct CanvasHistory {
-    captures: Mutex<Vec<i64>>,
+    state: Mutex<State>,
+}
+
+struct State {
+    captures: Vec<i64>,
+    checked_at: Option<i64>,
+    captured_changed: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Index {
+    Current {
+        captures: Vec<i64>,
+        captured_changed: Option<u64>,
+    },
+    Legacy(Vec<i64>),
 }
 
 impl CanvasHistory {
     pub async fn load() -> laravel::Result<Self> {
-        let captures = match storage::json::<Vec<i64>>(INDEX).await {
-            Ok(captures) => captures,
-            Err(error) if error.is::<storage::NotFound>() => Vec::new(),
+        let (captures, captured_changed) = match storage::json::<Index>(INDEX).await {
+            Ok(Index::Current {
+                captures,
+                captured_changed,
+            }) => (captures, captured_changed),
+            Ok(Index::Legacy(captures)) => (captures, None),
+            Err(error) if error.is::<storage::NotFound>() => (Vec::new(), None),
             Err(error) => return Err(error),
         };
 
         Ok(Self {
-            captures: Mutex::new(captures),
+            state: Mutex::new(State {
+                checked_at: captures.last().copied(),
+                captures,
+                captured_changed,
+            }),
         })
     }
 
     pub async fn capture(&self, canvas: &Canvas) -> laravel::Result<()> {
-        let mut captures = self.captures.lock().await;
+        let mut state = self.state.lock().await;
         let captured_at = laravel::now().timestamp().as_second();
         let cutoff = retention_cutoff();
-        let expired = captures.partition_point(|&at| at < cutoff);
+        let expired = state.captures.partition_point(|&at| at < cutoff);
         if expired > 0 {
-            for at in &captures[..expired] {
+            for at in &state.captures[..expired] {
                 storage::delete(&format!("history/{at}.png")).await?;
             }
-            storage::put(INDEX, serde_json::to_vec(&captures[expired..])?).await?;
-            captures.drain(..expired);
+            storage::put(
+                INDEX,
+                serde_json::to_vec(&json!({
+                    "captures": &state.captures[expired..],
+                    "captured_changed": state.captured_changed,
+                }))?,
+            )
+            .await?;
+            state.captures.drain(..expired);
         }
 
         let interval = capture_interval(captured_at);
-        if captures
-            .last()
+        if state
+            .checked_at
             .is_some_and(|last| last / interval >= captured_at / interval)
         {
             return Ok(());
         }
 
-        let pixels = canvas.pixels().await;
+        let Some((pixels, changed)) = canvas.pixels_if_changed(state.captured_changed).await else {
+            state.checked_at = Some(captured_at);
+            return Ok(());
+        };
         let png = task::spawn_blocking(move || encode_png(&pixels)).await??;
         storage::put(&format!("history/{captured_at}.png"), png).await?;
 
-        let mut saved = captures.clone();
+        let mut saved = state.captures.clone();
         saved.push(captured_at);
-        storage::put(INDEX, serde_json::to_vec(&saved)?).await?;
-        *captures = saved;
+        storage::put(
+            INDEX,
+            serde_json::to_vec(&json!({"captures": saved, "captured_changed": changed}))?,
+        )
+        .await?;
+        state.captures = saved;
+        state.captured_changed = Some(changed);
+        state.checked_at = Some(captured_at);
         tracing::info!(captured_at, "Saved canvas history capture");
         Ok(())
     }
 
     pub async fn page(&self, page: usize) -> Value {
-        let captures = self.captures.lock().await;
+        let state = self.state.lock().await;
         let cutoff = retention_cutoff();
-        let captures = &captures[captures.partition_point(|&at| at < cutoff)..];
+        let captures = &state.captures[state.captures.partition_point(|&at| at < cutoff)..];
         let pages = captures.len().div_ceil(PAGE_SIZE).max(1);
         let page = page.clamp(1, pages);
         let end = captures.len().saturating_sub((page - 1) * PAGE_SIZE);
@@ -73,7 +114,7 @@ impl CanvasHistory {
         let items: Vec<_> = captures[start..end].iter().rev().copied().collect();
         let now = laravel::now().timestamp().as_second();
         let interval = capture_interval(now);
-        let captured_this_interval = captures.last().is_some_and(|last| last / interval >= now / interval);
+        let checked_this_interval = state.checked_at.is_some_and(|last| last / interval >= now / interval);
 
         json!({
             "captures": items,
@@ -83,12 +124,12 @@ impl CanvasHistory {
             "per_page": PAGE_SIZE,
             "server_time": now,
             "capture_interval_seconds": interval,
-            "next_capture_at": (now / interval + i64::from(captured_this_interval)) * interval,
+            "next_capture_at": (now / interval + i64::from(checked_this_interval)) * interval,
         })
     }
 
     pub async fn image(&self, captured_at: i64) -> laravel::Result<storage::Bytes> {
-        if captured_at < retention_cutoff() || self.captures.lock().await.binary_search(&captured_at).is_err() {
+        if captured_at < retention_cutoff() || self.state.lock().await.captures.binary_search(&captured_at).is_err() {
             return Err(laravel::abort(404));
         }
 
