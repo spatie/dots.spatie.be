@@ -526,6 +526,56 @@
         font-size: 11px;
         color: var(--muted);
       }
+      #stroke-toggle {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 0 10px;
+        border: 1px solid var(--border);
+        background: var(--panel);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .stroke-sample {
+        display: block;
+        width: 24px;
+        height: var(--stroke-width, 1px);
+        background: var(--ink);
+      }
+      #stroke-settings {
+        position: fixed;
+        inset: auto;
+        width: 240px;
+        margin: 0;
+        padding: 16px;
+        color: var(--ink);
+        background: var(--panel);
+        border: 1px solid var(--ink);
+        box-shadow: var(--shadow);
+      }
+      .stroke-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        min-height: 24px;
+        font-size: 12px;
+      }
+      #stroke-width {
+        display: block;
+        width: 100%;
+        height: 44px;
+        margin: 8px 0;
+        accent-color: var(--ink);
+      }
+      .stroke-limits {
+        display: flex;
+        justify-content: space-between;
+        color: var(--muted);
+        font-size: 10px;
+      }
       #palette {
         display: grid;
         grid-template-columns: repeat(17, minmax(44px, 1fr));
@@ -685,6 +735,9 @@
           outline-offset: 2px;
         }
         .navigation button:hover {
+          background: #e7ecd9;
+        }
+        #stroke-toggle:hover {
           background: #e7ecd9;
         }
         #name-form button:hover {
@@ -850,6 +903,7 @@
         }
         .dock-heading {
           gap: 8px;
+          flex-wrap: wrap;
           margin-bottom: 8px;
         }
         h2 {
@@ -1076,7 +1130,34 @@
           <div class="dock-inner">
             <div class="dock-heading">
               <h2>Pick a color</h2>
-              <span id="selection">Red</span><span id="status" role="status">Loading canvas…</span>
+              <span id="selection">Red</span>
+              <button
+                id="stroke-toggle"
+                type="button"
+                popovertarget="stroke-settings"
+                aria-label="Stroke width: 1 pixel"
+                title="Stroke width"
+              >
+                <span class="stroke-sample" aria-hidden="true"></span>
+                <span id="stroke-value">1 px</span><span aria-hidden="true">⌃</span>
+              </button>
+              <div id="stroke-settings" popover aria-label="Stroke width">
+                <div class="stroke-heading">
+                  <label for="stroke-width">Stroke width</label>
+                  <span class="stroke-sample" aria-hidden="true"></span>
+                </div>
+                <input
+                  id="stroke-width"
+                  type="range"
+                  min="1"
+                  max="20"
+                  step="1"
+                  value="1"
+                  aria-valuetext="1 pixel"
+                />
+                <div class="stroke-limits" aria-hidden="true"><span>1 px</span><span>20 px</span></div>
+              </div>
+              <span id="status" role="status">Loading canvas…</span>
             </div>
             <div id="palette" role="group" aria-label="Colors">
               <label class="custom-color" title="Choose any color">
@@ -1197,6 +1278,7 @@
       const colors = config.palette.map((hex) => parseInt(hex.slice(1), 16));
       const cssColor = (color) => `#${color.toString(16).padStart(6, "0")}`;
       let selected = colors[5],
+        strokeWidth = 1,
         scale = 12,
         offsetX = 0,
         offsetY = 0,
@@ -1256,6 +1338,24 @@
         cursor();
       }
       $("custom-color").oninput = (event) => selectColor(parseInt(event.target.value.slice(1), 16));
+      $("stroke-settings").addEventListener("beforetoggle", (event) => {
+        if (event.newState !== "open") return;
+        const rect = $("stroke-toggle").getBoundingClientRect();
+        Object.assign($("stroke-settings").style, {
+          left: `${Math.max(12, Math.min(rect.left, innerWidth - 252))}px`,
+          bottom: `${innerHeight - rect.top + 10}px`,
+        });
+      });
+      window.addEventListener("resize", () => $("stroke-settings").hidePopover());
+      $("stroke-width").oninput = (event) => {
+        strokeWidth = Number(event.target.value);
+        const description = `${strokeWidth} ${strokeWidth === 1 ? "pixel" : "pixels"}`;
+        $("stroke-value").textContent = `${strokeWidth} px`;
+        $("stroke-toggle").setAttribute("aria-label", `Stroke width: ${description}`);
+        $("stroke-width").setAttribute("aria-valuetext", description);
+        document.documentElement.style.setProperty("--stroke-width", `${strokeWidth}px`);
+        cursor();
+      };
       function feedback(text, kind = "") {
         $("feedback").textContent = text;
         $("feedback").dataset.kind = kind;
@@ -1358,11 +1458,15 @@
         const p = hover ? pixel(hover) : document.activeElement === view ? target : null;
         $("cursor").style.display = valid(p) && tool !== "pan" && !space && scale >= 3 ? "block" : "none";
         if (valid(p)) {
+          const left = Math.max(0, p.x - Math.floor(strokeWidth / 2)),
+            top = Math.max(0, p.y - Math.floor(strokeWidth / 2)),
+            right = Math.min(size, p.x - Math.floor(strokeWidth / 2) + strokeWidth),
+            bottom = Math.min(size, p.y - Math.floor(strokeWidth / 2) + strokeWidth);
           Object.assign($("cursor").style, {
-            left: `${p.x * scale}px`,
-            top: `${p.y * scale}px`,
-            width: `${scale}px`,
-            height: `${scale}px`,
+            left: `${left * scale}px`,
+            top: `${top * scale}px`,
+            width: `${(right - left) * scale}px`,
+            height: `${(bottom - top) * scale}px`,
           });
         }
       }
@@ -1397,6 +1501,14 @@
         outgoing.set(index, selected);
         context.fillStyle = cssColor(selected);
         context.fillRect(p.x, p.y, 1, 1);
+      }
+      function stamp(p, plot = paint) {
+        if (!valid(p)) return;
+        const left = p.x - Math.floor(strokeWidth / 2),
+          top = p.y - Math.floor(strokeWidth / 2);
+        for (let y = Math.max(0, top); y < Math.min(size, top + strokeWidth); y++)
+          for (let x = Math.max(0, left); x < Math.min(size, left + strokeWidth); x++)
+            plot({ x, y });
         target = p;
       }
       function line(a, b, plot) {
@@ -1586,11 +1698,11 @@
             fitted = false;
             transform();
             view.dataset.dragging = "true";
-          } else if (tool === "draw" && valid(p) && valid(stroke.last)) line(stroke.last, p, paint);
+          } else if (tool === "draw" && valid(p) && valid(stroke.last)) line(stroke.last, p, stamp);
           else if (tool === "line" && valid(p) && valid(stroke.start)) {
             preview.clearRect(0, 0, size, size);
             preview.fillStyle = cssColor(selected);
-            line(stroke.start, p, (q) => preview.fillRect(q.x, q.y, 1, 1));
+            line(stroke.start, p, (q) => stamp(q, (r) => preview.fillRect(r.x, r.y, 1, 1)));
           }
           stroke.last = p;
           stroke.screen = hover;
@@ -1601,9 +1713,9 @@
         if (stroke && stroke.id === event.pointerId) {
           const p = pixel(position(event));
           if (!stroke.pan && tool === "line" && valid(p) && valid(stroke.start))
-            line(stroke.start, p, paint);
+            line(stroke.start, p, stamp);
           else if (!stroke.pan && tool === "draw" && valid(p) && valid(stroke.last))
-            line(stroke.last, p, paint);
+            line(stroke.last, p, stamp);
           if (!stroke.pan && ready) {
             feedback("");
           }
@@ -1656,7 +1768,7 @@
           center(target);
         } else if (event.key === "Enter") {
           event.preventDefault();
-          paint(target);
+          stamp(target);
           flush();
           feedback(`Painted ${target.x}, ${target.y}.`);
         }
