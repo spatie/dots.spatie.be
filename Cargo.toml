@@ -18,6 +18,10 @@ thiserror = "2"
 tokio = { version = "1", features = ["macros", "sync", "time"] }
 tracing = "0.1"
 
+[dev-dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+tokio-tungstenite = "0.29"
+
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]
 debug = "line-tables-only"

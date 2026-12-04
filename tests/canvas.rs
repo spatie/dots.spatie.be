@@ -1,6 +1,8 @@
 use app::services::canvas::{Canvas, PlacementError};
+use futures_util::SinkExt;
 use laravel::storage;
 use laravel::testing::prelude::*;
+use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 
 fn storage_app() -> Application {
     Application::configure()
@@ -16,11 +18,61 @@ fn storage_app() -> Application {
 
 #[laravel::test]
 async fn the_canvas_and_palette_are_available(app: Application) {
-    app.get("/").await.assert_ok().assert_see("Pick a color");
+    app.get("/")
+        .await
+        .assert_ok()
+        .assert_see("Pick a color")
+        .assert_see("How Dots works")
+        .assert_see("https://github.com/spatie/dots.spatie.be");
     app.get("/canvas/config")
         .await
         .assert_ok()
         .assert_json(json!({ "size": 500 }));
+}
+
+#[laravel::test]
+async fn rapid_cursor_updates_keep_the_latest_name_and_position(app: Application) -> laravel::Result<()> {
+    app.boot().await?;
+    let canvas = app.resolve::<Canvas>().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let server = tokio::spawn(async move { axum::serve(listener, app.into_router()).await });
+    let mut request = format!("ws://{address}/ws").into_client_request()?;
+    request
+        .headers_mut()
+        .insert("Origin", format!("http://{address}").parse()?);
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await?;
+
+    for (name, x, y, color) in [("Before", 10, 20, 5), ("Latest", 123, 394, 12)] {
+        socket
+            .feed(Message::Text(
+                json!({ "name": name, "x": x, "y": y, "color": color })
+                    .to_string()
+                    .into(),
+            ))
+            .await?;
+    }
+    socket.flush().await?;
+
+    let updated = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        loop {
+            let presence = canvas.presence().await;
+            let presence: serde_json::Value = serde_json::from_slice(&presence[1..]).unwrap();
+            if presence["visitors"][0]["name"] == "Latest" {
+                return presence["visitors"][0].clone();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    socket.close(None).await?;
+    server.abort();
+
+    let visitor = updated.expect("The final cursor update should not be discarded by throttling");
+    assert_eq!(visitor["x"], 123);
+    assert_eq!(visitor["y"], 394);
+    assert_eq!(visitor["color"], 12);
+    Ok(())
 }
 
 #[laravel::test(app = storage_app)]

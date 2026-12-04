@@ -19,10 +19,11 @@
         --paper: #f4f1e5;
         --ink: #28352d;
         --muted: #657064;
-        --line: #28352d;
         --yellow: #f6e65c;
         --selected: #e50000;
         --panel: #fffef3;
+        --border: #28352d40;
+        --shadow: 3px 3px 0 #28352d26;
       }
       * {
         box-sizing: border-box;
@@ -91,7 +92,7 @@
         display: flex;
         align-items: center;
         gap: 22px;
-        min-height: 82px;
+        min-height: 76px;
         padding: 0 26px;
         background: var(--yellow);
         border-bottom: 2px solid var(--ink);
@@ -152,6 +153,20 @@
         min-height: 44px;
         display: flex;
         align-items: center;
+      }
+      #about-open {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 0 12px;
+        border: 1px solid var(--border);
+        background: transparent;
+        font-size: 11px;
+      }
+      #about-open svg {
+        width: 16px;
+        height: 16px;
       }
       main {
         display: flex;
@@ -258,25 +273,23 @@
         width: 240px;
         padding: 12px;
         background: var(--panel);
-        border: 2px solid var(--ink);
-        box-shadow: 4px 4px 0 var(--ink);
+        border: 1px solid var(--ink);
+        box-shadow: var(--shadow);
       }
       .player-top {
         display: flex;
         align-items: center;
-        gap: 12px;
-        padding-bottom: 12px;
+        gap: 10px;
+        padding-bottom: 10px;
       }
       .player-art {
-        width: 60px;
-        height: 54px;
+        width: 34px;
+        height: 32px;
         flex-shrink: 0;
         image-rendering: pixelated;
       }
       .player-top p {
         margin: 0;
-        font-size: 11px;
-        line-height: 1.6;
       }
       .player-top strong {
         display: block;
@@ -297,7 +310,7 @@
         min-width: 0;
         height: 44px;
         padding: 0 10px;
-        border: 1px solid var(--ink);
+        border: 1px solid var(--border);
         border-radius: 0;
         background: white;
         font-size: 16px;
@@ -307,9 +320,9 @@
         min-width: 56px;
         height: 44px;
         padding: 0 10px;
-        background: var(--yellow);
+        background: var(--paper);
         font-size: 12px;
-        box-shadow: 2px 2px 0 var(--ink);
+        box-shadow: 0 2px 0 var(--border);
       }
       .navigation {
         position: absolute;
@@ -320,8 +333,8 @@
         gap: 2px;
         padding: 4px;
         background: var(--panel);
-        border: 2px solid var(--ink);
-        box-shadow: 4px 4px 0 var(--ink);
+        border: 1px solid var(--ink);
+        box-shadow: var(--shadow);
       }
       .navigation button {
         display: flex;
@@ -356,8 +369,8 @@
         width: 114px;
         padding: 5px;
         background: var(--panel);
-        border: 2px solid var(--ink);
-        box-shadow: 4px 4px 0 var(--ink);
+        border: 1px solid var(--ink);
+        box-shadow: var(--shadow);
         pointer-events: none;
       }
       .map {
@@ -366,7 +379,7 @@
         position: relative;
         overflow: hidden;
         background: white;
-        border: 1px solid #28352d40;
+        border: 1px solid var(--border);
       }
       #minimap {
         width: 100%;
@@ -393,7 +406,7 @@
         font-size: 11px;
         background: var(--panel);
         padding: 8px 12px;
-        border: 1px solid var(--ink);
+        border: 1px solid var(--border);
       }
       .canvas-stats strong {
         font-size: 13px;
@@ -514,7 +527,7 @@
         width: 96px;
         min-width: 0;
         height: 100%;
-        border: 1px solid var(--ink);
+        border: 1px solid var(--border);
         border-radius: 0;
         background: white;
         padding: 0 6px 0 28px;
@@ -537,6 +550,96 @@
         translate: 1px 2px;
         box-shadow: none;
       }
+      #about {
+        width: min(720px, calc(100% - 32px));
+        max-height: calc(100dvh - 32px);
+        padding: 0;
+        color: var(--ink);
+        background: var(--panel);
+        border: 2px solid var(--ink);
+        box-shadow:
+          6px 6px 0 var(--ink),
+          0 20px 80px #17251b33;
+        overscroll-behavior: contain;
+      }
+      #about::backdrop {
+        background: #17251b80;
+      }
+      .about-heading {
+        position: sticky;
+        top: 0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 22px 28px;
+        border-bottom: 1px solid var(--border);
+        background: var(--yellow);
+      }
+      .about-heading h2 {
+        font-size: 22px;
+        letter-spacing: -0.7px;
+        text-wrap: balance;
+      }
+      .about-heading button {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        background: transparent;
+        border: 1px solid var(--border);
+      }
+      .about-intro {
+        margin: 0;
+        padding: 24px 28px 0;
+        font-size: 14px;
+        line-height: 1.8;
+        text-wrap: pretty;
+      }
+      .about-content {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 28px;
+        padding: 24px 28px 28px;
+      }
+      .about-content h3 {
+        margin: 0 0 12px;
+        font-size: 13px;
+      }
+      .about-content p {
+        margin: 0 0 16px;
+        font-size: 13px;
+        line-height: 1.8;
+      }
+      .about-content p:last-child {
+        margin-bottom: 0;
+      }
+      .about-content section + section {
+        padding-left: 28px;
+        border-left: 1px solid var(--border);
+      }
+      .about-footer {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px 20px;
+        padding: 14px 28px;
+        border-top: 1px solid var(--border);
+        background: var(--paper);
+      }
+      .about-footer a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        color: var(--ink);
+        text-underline-offset: 4px;
+        font-size: 12px;
+      }
+      .about-footer a:first-child {
+        font-weight: 700;
+      }
       @media (hover: hover) and (pointer: fine) {
         .swatch:hover {
           outline: 2px solid var(--ink);
@@ -552,6 +655,14 @@
         .credit:hover {
           text-decoration: underline;
           text-underline-offset: 3px;
+        }
+        #about-open:hover,
+        .about-heading button:hover {
+          background: #fffef35c;
+          border-color: var(--ink);
+        }
+        input:hover:not(:focus-visible):not([aria-invalid="true"]) {
+          border-color: var(--ink);
         }
       }
       @media (max-width: 1000px) {
@@ -598,7 +709,15 @@
           gap: 8px;
         }
         .header-right {
-          gap: 0;
+          gap: 10px;
+        }
+        #about-open {
+          width: 44px;
+          justify-content: center;
+          padding: 0;
+        }
+        .about-label {
+          display: none;
         }
         #connection {
           font-size: 11px;
@@ -608,7 +727,7 @@
           left: 12px;
           width: 236px;
           padding: 8px;
-          box-shadow: 3px 3px 0 var(--ink);
+          box-shadow: var(--shadow);
         }
         .player-top {
           display: none;
@@ -618,7 +737,7 @@
           left: 12px;
           right: 15px;
           justify-content: space-between;
-          box-shadow: 3px 3px 0 var(--ink);
+          box-shadow: var(--shadow);
           padding: 3px;
           gap: 0;
         }
@@ -637,7 +756,7 @@
           bottom: 12px;
           width: 72px;
           padding: 3px;
-          box-shadow: 3px 3px 0 var(--ink);
+          box-shadow: var(--shadow);
         }
         .map {
           width: 62px;
@@ -699,6 +818,29 @@
         }
       }
       @media (max-width: 480px) {
+        .about-heading {
+          padding: 14px 18px;
+        }
+        .about-heading h2 {
+          font-size: 18px;
+        }
+        .about-intro {
+          padding: 20px 18px 0;
+          font-size: 13px;
+        }
+        .about-content {
+          grid-template-columns: 1fr;
+          padding: 20px 18px;
+          gap: 20px;
+        }
+        .about-content section + section {
+          border-left: 0;
+          border-top: 1px solid var(--border);
+          padding: 20px 0 0;
+        }
+        .about-footer {
+          padding: 12px 18px;
+        }
         #palette {
           grid-template-columns: repeat(6, minmax(0, 1fr));
         }
@@ -707,6 +849,21 @@
         }
       }
       @media (max-width: 360px) {
+        header {
+          padding: 0 12px;
+          gap: 8px;
+        }
+        .wordmark {
+          width: 72px;
+          height: 22px;
+        }
+        .cube {
+          width: 26px;
+          height: 30px;
+        }
+        h1 {
+          gap: 6px;
+        }
         #zoom {
           display: none;
         }
@@ -734,8 +891,20 @@
         </h1>
         <p>The shared pixel playground.<br />Draw something together.</p>
         <div class="header-right">
-          <span id="connection" role="status"><span id="online">Connecting…</span></span
-          ><a class="credit" href="https://spatie.be">An experiment by Spatie ↗</a>
+          <span id="connection" role="status"><span id="online">Connecting…</span></span>
+          <button
+            id="about-open"
+            type="button"
+            aria-label="How Dots works"
+            aria-haspopup="dialog"
+            aria-controls="about"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 4h16v16H4zM9 9a3 3 0 0 1 6 0c0 2-3 2-3 4m0 3h.01" />
+            </svg>
+            <span class="about-label">How it works</span>
+          </button>
+          <a class="credit" href="https://spatie.be">An experiment by Spatie ↗</a>
         </div>
       </header>
       <main>
@@ -780,10 +949,10 @@
                 <path fill="#fffef3" d="m45 22 6-3 6 3v6l-6 3-6-3z" />
                 <path fill="#e50000" d="m45 22 6 3v6l-6-3z" />
               </svg>
-              <p><strong>Your player</strong>No cooldown.<br />Just draw.</p>
+              <p><strong>Your player</strong></p>
             </div>
             <form id="name-form">
-              <label for="name">Your player name</label
+              <label for="name">Name shown with your cursor</label
               ><input
                 id="name"
                 type="text"
@@ -795,7 +964,7 @@
                 data-1p-ignore
                 data-lpignore="true"
               />
-              <button type="submit" aria-label="Set player name">Set</button>
+              <button type="submit" aria-label="Save player name">Save</button>
             </form>
           </section>
           <nav class="navigation" aria-label="Canvas controls">
@@ -889,9 +1058,66 @@
         </section>
       </main>
     </div>
+    <dialog id="about" aria-labelledby="about-title" aria-describedby="about-intro">
+      <div class="about-heading">
+        <h2 id="about-title">How Dots works</h2>
+        <form method="dialog">
+          <button aria-label="Close how it works" autofocus>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </form>
+      </div>
+      <p class="about-intro" id="about-intro">
+        Everyone draws on the same 500 × 500 canvas. Pick one of 16 colors and drag to draw. There
+        are no accounts or pixel cooldowns.
+      </p>
+      <div class="about-content">
+        <section aria-labelledby="about-drawing">
+          <h3 id="about-drawing">Draw together</h3>
+          <p>
+            Use the pencil for freehand strokes, Line for straight lines, and Pan to explore. Scroll
+            or pinch to zoom. You can draw at every zoom level.
+          </p>
+          <p>
+            Player names follow live cursors. Your name is saved in this browser, not in an account.
+            The online count measures connected tabs, not unique people.
+          </p>
+          <p>
+            For precise placement, enter X and Y coordinates. Or focus the canvas, move with the
+            arrow keys, and press Enter to paint.
+          </p>
+        </section>
+        <section aria-labelledby="about-rust">
+          <h3 id="about-rust">Inside the Rust process</h3>
+          <p>
+            Built with Laravel for Rust on Laravel Cloud. A single running process keeps the canvas
+            in memory: one byte per pixel, 250 KB in total.
+          </p>
+          <p>
+            A raw WebSocket sends you the current canvas when you join. Pixel changes are then
+            batched every 50 ms. Cursors and names travel over the same connection. No database or
+            managed Reverb.
+          </p>
+          <p>
+            Changes are backed up to object storage every five seconds and loaded on boot. New
+            arrivals see the live canvas immediately; a crash can lose changes since the last
+            successful backup.
+          </p>
+        </section>
+      </div>
+      <div class="about-footer">
+        <a href="https://github.com/spatie/dots.spatie.be" target="_blank" rel="noopener noreferrer"
+          >View the source on GitHub ↗</a
+        >
+        <a href="https://spatie.be" target="_blank" rel="noopener noreferrer"
+          >An experiment by Spatie ↗</a
+        >
+      </div>
+    </dialog>
     <noscript>This canvas needs JavaScript to connect and draw.</noscript>
     <script type="module">
       const $ = (id) => document.getElementById(id);
+      $("about-open").onclick = () => $("about").showModal();
       const view = $("viewport"),
         canvas = $("canvas"),
         context = canvas.getContext("2d"),
@@ -997,7 +1223,7 @@
           ? "Connecting…"
           : pendingAcks || outgoing.size
             ? "Syncing…"
-            : "All changes live";
+            : "";
         $("place").disabled = !ready;
       }
       function render() {
@@ -1034,16 +1260,12 @@
           backgroundSize: `${scale}px ${scale}px`,
         });
         $("zoom").textContent = `${Math.round(scale * 100)}%`;
-        const corners = [
-          { x: 0, y: 0 },
-          { x: view.clientWidth, y: 0 },
-          { x: 0, y: view.clientHeight },
-          { x: view.clientWidth, y: view.clientHeight },
-        ].map(world);
-        const left = Math.max(0, Math.min(...corners.map((p) => p.x))),
-          top = Math.max(0, Math.min(...corners.map((p) => p.y)));
-        const right = Math.min(size, Math.max(...corners.map((p) => p.x))),
-          bottom = Math.min(size, Math.max(...corners.map((p) => p.y)));
+        const start = world({ x: 0, y: 0 }),
+          end = world({ x: view.clientWidth, y: view.clientHeight });
+        const left = Math.max(0, start.x),
+          top = Math.max(0, start.y),
+          right = Math.min(size, end.x),
+          bottom = Math.min(size, end.y);
         Object.assign($("map-window").style, {
           left: `${(left / size) * 100}%`,
           top: `${(top / size) * 100}%`,
@@ -1204,7 +1426,7 @@
             if (!initialized) {
               center(target);
               initialized = true;
-            } else feedback("Reconnected. The canvas is up to date.");
+            } else feedback("");
             status();
           } else if (bytes[0] === 1) {
             for (let i = 1; i + 3 < bytes.length; i += 4) {
@@ -1424,9 +1646,11 @@
         );
       }
       ["x", "y"].forEach((id) => {
-        $(id).oninvalid = () => {
+        $(id).oninvalid = (event) => {
+          event.preventDefault();
           $(id).setAttribute("aria-invalid", "true");
           coordinateFeedback();
+          $("coordinate-form").querySelector("input:invalid").focus();
         };
         $(id).oninput = () => {
           if (!$(id).hasAttribute("aria-invalid")) return;

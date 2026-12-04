@@ -1,0 +1,99 @@
+use std::time::{Duration, Instant};
+
+use axum::Error;
+use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
+use tokio::sync::broadcast;
+
+use crate::services::canvas::{Canvas, SIZE};
+
+pub async fn serve(socket: WebSocket, canvas: &Canvas) {
+    let visitor = canvas.join().await;
+    if let Err(error) = run(socket, canvas, visitor).await {
+        tracing::debug!(visitor, %error, "Canvas connection ended");
+    }
+    canvas.leave(visitor).await;
+}
+
+async fn run(mut socket: WebSocket, canvas: &Canvas, visitor: u32) -> Result<(), Error> {
+    let (snapshot, mut changes) = canvas.subscribe().await;
+    send(&mut socket, Message::Binary(snapshot)).await?;
+
+    let mut identity = vec![4];
+    identity.extend_from_slice(&visitor.to_le_bytes());
+    send(&mut socket, Message::Binary(identity.into())).await?;
+    send(&mut socket, Message::Binary(canvas.presence().await)).await?;
+
+    let mut heartbeat = tokio::time::interval(Duration::from_secs(5));
+    let mut presence_updates = tokio::time::interval(Duration::from_millis(50));
+    presence_updates.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut pending_presence: Option<Utf8Bytes> = None;
+    let mut last_pong = Instant::now();
+    loop {
+        tokio::select! {
+            _ = heartbeat.tick() => {
+                if last_pong.elapsed() > Duration::from_secs(20) { break; }
+                send(&mut socket, Message::Ping(Vec::new().into())).await?;
+            }
+            _ = presence_updates.tick() => {
+                if let Some(message) = pending_presence.take()
+                    && !update_presence(canvas, visitor, &message).await { break; }
+            }
+            change = changes.recv() => {
+                let data = match change {
+                    Ok(data) => data,
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        let (snapshot, receiver) = canvas.subscribe().await;
+                        changes = receiver;
+                        send(&mut socket, Message::Binary(canvas.presence().await)).await?;
+                        snapshot
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break,
+                };
+                send(&mut socket, Message::Binary(data)).await?;
+            }
+            message = socket.recv() => {
+                match message {
+                    Some(Ok(Message::Binary(data))) => {
+                        if canvas.place(&data).await.is_err() { break; }
+                        send(&mut socket, Message::Binary(vec![2].into())).await?;
+                    }
+                    Some(Ok(Message::Text(data))) => {
+                        pending_presence = Some(data);
+                    }
+                    Some(Ok(Message::Pong(_))) => { last_pong = Instant::now(); }
+                    Some(Ok(Message::Ping(_))) => {}
+                    Some(Ok(Message::Close(_))) => {
+                        let _ = socket.send(Message::Close(None)).await;
+                        break;
+                    }
+                    _ => break,
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn update_presence(canvas: &Canvas, visitor: u32, message: &str) -> bool {
+    let Ok(input) = serde_json::from_str::<serde_json::Value>(message) else {
+        return false;
+    };
+    let Some(name) = input["name"].as_str() else {
+        return false;
+    };
+    let Some(color) = input["color"].as_u64().and_then(|n| u8::try_from(n).ok()) else {
+        return false;
+    };
+    let position = match (input["x"].as_u64(), input["y"].as_u64()) {
+        (Some(x), Some(y)) if x < SIZE as u64 && y < SIZE as u64 => Some((x as u16, y as u16)),
+        (None, None) if input["x"].is_null() && input["y"].is_null() => None,
+        _ => return false,
+    };
+    canvas.update_visitor(visitor, name, position, color).await
+}
+
+async fn send(socket: &mut WebSocket, message: Message) -> Result<(), Error> {
+    tokio::time::timeout(Duration::from_secs(5), socket.send(message))
+        .await
+        .map_err(Error::new)?
+}
