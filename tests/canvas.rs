@@ -1,5 +1,5 @@
 use app::services::canvas::{Canvas, PlacementError};
-use futures_util::SinkExt;
+use futures_util::{SinkExt, StreamExt};
 use laravel::storage;
 use laravel::testing::prelude::*;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
@@ -22,6 +22,7 @@ async fn the_canvas_and_palette_are_available(app: Application) {
         .await
         .assert_ok()
         .assert_see("Pick a color")
+        .assert_see("Choose any color")
         .assert_see("How Dots works")
         .assert_see("https://github.com/spatie/dots.spatie.be");
     app.get("/canvas/config")
@@ -37,13 +38,18 @@ async fn rapid_cursor_updates_keep_the_latest_name_and_position(app: Application
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
     let server = tokio::spawn(async move { axum::serve(listener, app.into_router()).await });
-    let mut request = format!("ws://{address}/ws").into_client_request()?;
+    let mut request = format!("ws://{address}/ws/rgb").into_client_request()?;
     request
         .headers_mut()
         .insert("Origin", format!("http://{address}").parse()?);
     let (mut socket, _) = tokio_tungstenite::connect_async(request).await?;
 
-    for (name, x, y, color) in [("Before", 10, 20, 5), ("Latest", 123, 394, 12)] {
+    let initial = socket.next().await.unwrap()?;
+    assert!(matches!(initial, Message::Binary(bytes) if bytes.len() == 3_000_001));
+    socket
+        .feed(Message::Binary([63, 66, 15, 18, 171, 239].repeat(1024).into()))
+        .await?;
+    for (name, x, y, color) in [("Before", 10, 20, 0xe50000), ("Latest", 123, 394, 0x12abef)] {
         socket
             .feed(Message::Text(
                 json!({ "name": name, "x": x, "y": y, "color": color })
@@ -71,7 +77,8 @@ async fn rapid_cursor_updates_keep_the_latest_name_and_position(app: Application
     let visitor = updated.expect("The final cursor update should not be discarded by throttling");
     assert_eq!(visitor["x"], 123);
     assert_eq!(visitor["y"], 394);
-    assert_eq!(visitor["color"], 12);
+    assert_eq!(visitor["color"], 0x12abef);
+    assert_eq!(&canvas.pixels().await[2_999_997..], &[18, 171, 239]);
     Ok(())
 }
 
@@ -80,18 +87,23 @@ async fn placements_are_batched_and_new_clients_receive_the_current_canvas(_app:
     storage::fake("local")?;
     let canvas = Canvas::load().await?;
     let (initial, mut changes) = canvas.subscribe().await;
-    assert_eq!(initial.len(), 1_000_001);
-    assert!(initial.iter().all(|&byte| byte == 0));
+    assert_eq!(initial.len(), 3_000_001);
+    assert_eq!(initial[0], 0);
+    assert!(initial[1..].iter().all(|&byte| byte == 255));
 
-    canvas.place(&[3, 2, 3, 12, 1, 1, 0, 6]).await?;
-    canvas.place(&[3, 2, 3, 15]).await?;
+    canvas.place(&[3, 2, 3, 18, 171, 239, 1, 1, 0, 0, 255, 1]).await?;
+    canvas.place(&[3, 2, 3, 254, 0, 128]).await?;
     assert!(changes.try_recv().is_err());
     canvas.flush().await;
     let _presence = changes.recv().await.unwrap();
-    assert_eq!(&changes.recv().await.unwrap()[..], &[1, 1, 1, 0, 6, 3, 2, 3, 15]);
+    assert_eq!(
+        &changes.recv().await.unwrap()[..],
+        &[1, 1, 1, 0, 0, 255, 1, 3, 2, 3, 254, 0, 128]
+    );
 
     let (snapshot, _) = canvas.subscribe().await;
-    assert_eq!((snapshot[258], snapshot[197_124]), (6, 15));
+    assert_eq!(&snapshot[772..775], &[0, 255, 1]);
+    assert_eq!(&snapshot[591_370..591_373], &[254, 0, 128]);
     Ok(())
 }
 
@@ -101,52 +113,55 @@ async fn strokes_are_unrestricted_and_invalid_batches_are_rejected_atomically(
 ) -> laravel::Result<()> {
     storage::fake("local")?;
     let canvas = Canvas::load().await?;
-    canvas.place(&[243, 1, 0, 5]).await?;
-    canvas.place(&[244, 1, 0, 7]).await?;
+    canvas.place(&[243, 1, 0, 18, 171, 239]).await?;
+    canvas.place(&[244, 1, 0, 0, 0, 0]).await?;
     for invalid in [
         vec![],
         vec![0, 0, 0],
-        vec![0; 4100],
-        vec![245, 1, 0, 6, 64, 66, 15, 0],
-        vec![245, 1, 0, 6, 143, 208, 3, 16],
+        vec![0; 6150],
+        vec![245, 1, 0, 0, 0, 0, 64, 66, 15, 0, 0, 0],
     ] {
         assert!(matches!(canvas.place(&invalid).await, Err(PlacementError::Invalid)));
     }
-    canvas.place(&[63, 66, 15, 15]).await?;
+    canvas.place(&[63, 66, 15, 255, 254, 253]).await?;
+    canvas.place(&vec![0; 6144]).await?;
     let (snapshot, _) = canvas.subscribe().await;
-    assert_eq!(
-        (snapshot[500], snapshot[501], snapshot[502], snapshot[1_000_000]),
-        (5, 7, 0, 15)
-    );
+    assert_eq!(&snapshot[1498..1501], &[18, 171, 239]);
+    assert_eq!(&snapshot[1501..1504], &[0, 0, 0]);
+    assert_eq!(&snapshot[1504..1507], &[255, 255, 255]);
+    assert_eq!(&snapshot[2_999_998..], &[255, 254, 253]);
     Ok(())
 }
 
 #[laravel::test(app = storage_app)]
-async fn presence_shares_names_positions_counts_and_painted_pixels(_app: Application) -> laravel::Result<()> {
+async fn presence_shares_names_positions_and_actual_color_changes(_app: Application) -> laravel::Result<()> {
     storage::fake("local")?;
     let canvas = Canvas::load().await?;
     let alice = canvas.join().await;
     let bob = canvas.join().await;
     assert_ne!(alice, bob);
-    assert!(canvas.update_visitor(alice, " Alice\n ", Some((123, 394)), 12).await);
-    assert!(!canvas.update_visitor(bob, "Bob", Some((1000, 0)), 12).await);
-    canvas.place(&[3, 2, 3, 12, 1, 1, 0, 6]).await?;
-    canvas.place(&[1, 1, 0, 7]).await?;
-    canvas.place(&[1, 1, 0, 7]).await?;
+    assert!(
+        canvas
+            .update_visitor(alice, " Alice\n ", Some((123, 394)), 0x12abef)
+            .await
+    );
+    assert!(!canvas.update_visitor(bob, "Bob", Some((1000, 0)), 0xffffff).await);
+    assert!(!canvas.update_visitor(bob, "Bob", None, 0x1000000).await);
+    canvas.place(&[3, 2, 3, 18, 171, 239, 1, 1, 0, 255, 254, 255]).await?;
+    canvas.place(&[1, 1, 0, 0, 0, 0]).await?;
+    canvas.place(&[1, 1, 0, 0, 0, 0]).await?;
     let presence = canvas.presence().await;
     let data: serde_json::Value = serde_json::from_slice(&presence[1..])?;
-    assert_eq!(data["painted"], 2);
     assert_eq!(data["changed"], 3);
     assert_eq!(data["visitors"].as_array().unwrap().len(), 2);
     assert_eq!(
         data["visitors"][0],
-        json!({"id":alice,"name":"Alice","x":123,"y":394,"color":12})
+        json!({"id":alice,"name":"Alice","x":123,"y":394,"color":0x12abef})
     );
     canvas.leave(alice).await;
-    canvas.place(&[1, 1, 0, 0]).await?;
+    canvas.place(&[1, 1, 0, 255, 255, 255]).await?;
     let presence = canvas.presence().await;
     let data: serde_json::Value = serde_json::from_slice(&presence[1..])?;
-    assert_eq!(data["painted"], 1);
     assert_eq!(data["changed"], 4);
     assert_eq!(data["visitors"].as_array().unwrap().len(), 1);
     assert_eq!(data["visitors"][0]["id"], bob);
@@ -159,21 +174,19 @@ async fn snapshots_restore_pixels_and_corrupt_snapshots_are_not_silently_reset(
 ) -> laravel::Result<()> {
     storage::fake("local")?;
     let canvas = Canvas::load().await?;
-    canvas.place(&[232, 188, 2, 11]).await?;
+    canvas.place(&[232, 188, 2, 18, 171, 239]).await?;
     canvas.snapshot().await?;
     let restored = Canvas::load().await?;
     let (snapshot, _) = restored.subscribe().await;
-    assert_eq!(snapshot[179_433], 11);
+    assert_eq!(&snapshot[538_297..538_300], &[18, 171, 239]);
     let presence = restored.presence().await;
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&presence[1..])?["changed"],
         1
     );
-    assert_eq!(storage::get("canvas-v2.bin").await?.len(), 1_000_008);
+    assert_eq!(storage::get("canvas-v3.bin").await?.len(), 3_000_008);
 
-    storage::put("canvas-v2.bin", vec![16; 1_000_008]).await?;
-    assert!(Canvas::load().await.is_err());
-    storage::put("canvas-v2.bin", vec![0; 999_999]).await?;
+    storage::put("canvas-v3.bin", vec![0; 3_000_007]).await?;
     assert!(Canvas::load().await.is_err());
     Ok(())
 }
@@ -197,11 +210,59 @@ async fn the_original_drawing_is_centered_on_the_larger_board_without_losing_pix
             } else {
                 0
             };
-            assert_eq!(pixels[y * 1000 + x], expected, "pixel at {x}, {y}");
+            let rgb = match expected {
+                0 => [255, 255, 255],
+                5 => [229, 0, 0],
+                7 => [160, 106, 66],
+                11 => [0, 211, 221],
+                12 => [0, 131, 199],
+                15 => [130, 0, 128],
+                _ => unreachable!(),
+            };
+            let offset = (y * 1000 + x) * 3;
+            assert_eq!(&pixels[offset..offset + 3], &rgb, "pixel at {x}, {y}");
         }
     }
     canvas.snapshot().await?;
     assert_eq!(storage::get("canvas-v1.bin").await?.as_ref(), &original);
     assert_eq!(Canvas::load().await?.pixels().await, pixels);
+    Ok(())
+}
+
+#[laravel::test(app = storage_app)]
+async fn palette_snapshots_migrate_exact_colors_and_counter_without_overwriting_the_original(
+    _app: Application,
+) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let mut original = vec![0; 1_000_008];
+    original[..8].copy_from_slice(&1234u64.to_le_bytes());
+    for index in 0..16 {
+        original[8 + index] = index as u8;
+    }
+    storage::put("canvas-v2.bin", original.clone()).await?;
+    let canvas = Canvas::load().await?;
+    let pixels = canvas.pixels().await;
+    assert_eq!(
+        &pixels[..48],
+        &[
+            255, 255, 255, 228, 228, 228, 136, 136, 136, 34, 34, 34, 255, 167, 209, 229, 0, 0, 229, 149, 0, 160, 106,
+            66, 229, 217, 0, 148, 224, 68, 2, 190, 1, 0, 211, 221, 0, 131, 199, 0, 0, 234, 207, 110, 228, 130, 0, 128,
+        ]
+    );
+    let presence = canvas.presence().await;
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&presence[1..])?["changed"],
+        1234
+    );
+    canvas.snapshot().await?;
+    assert_eq!(storage::get("canvas-v2.bin").await?.as_ref(), &original);
+    assert_eq!(Canvas::load().await?.pixels().await, pixels);
+
+    storage::delete("canvas-v3.bin").await?;
+    original[8] = 16;
+    storage::put("canvas-v2.bin", original).await?;
+    assert!(Canvas::load().await.is_err());
+    storage::put("canvas-v2.bin", vec![0; 1_000_007]).await?;
+    assert!(Canvas::load().await.is_err());
     Ok(())
 }

@@ -10,7 +10,7 @@ pub const PALETTE: [&str; 16] = [
     "#ffffff", "#e4e4e4", "#888888", "#222222", "#ffa7d1", "#e50000", "#e59500", "#a06a42", "#e5d900", "#94e044",
     "#02be01", "#00d3dd", "#0083c7", "#0000ea", "#cf6ee4", "#820080",
 ];
-const SNAPSHOT: &str = "canvas-v2.bin";
+const SNAPSHOT: &str = "canvas-v3.bin";
 
 pub struct Canvas {
     state: Mutex<State>,
@@ -19,11 +19,10 @@ pub struct Canvas {
 
 struct State {
     pixels: Vec<u8>,
-    pending: BTreeMap<usize, u8>,
+    pending: BTreeMap<usize, [u8; 3]>,
     visitors: BTreeMap<u32, Visitor>,
     next_visitor: u32,
     presence_dirty: bool,
-    painted: usize,
     changed: u64,
     saved_changed: Option<u64>,
 }
@@ -31,7 +30,7 @@ struct State {
 struct Visitor {
     name: String,
     position: Option<(u16, u16)>,
-    color: u8,
+    color: u32,
 }
 
 impl State {
@@ -41,7 +40,7 @@ impl State {
         }).collect();
         let mut bytes = vec![3];
         bytes.extend_from_slice(
-            json!({"visitors": visitors, "painted": self.painted, "changed": self.changed})
+            json!({"visitors": visitors, "changed": self.changed})
                 .to_string()
                 .as_bytes(),
         );
@@ -58,7 +57,7 @@ pub enum PlacementError {
 impl Canvas {
     pub async fn load() -> laravel::Result<Self> {
         let (pixels, changed, saved_changed) = match storage::get(SNAPSHOT).await {
-            Ok(bytes) if bytes.len() == 8 + SIZE * SIZE => {
+            Ok(bytes) if bytes.len() == 8 + SIZE * SIZE * 3 => {
                 let changed = u64::from_le_bytes(bytes[..8].try_into()?);
                 (bytes[8..].to_vec(), changed, Some(changed))
             }
@@ -68,19 +67,15 @@ impl Canvas {
                     "Canvas snapshot is corrupt; refusing to overwrite it",
                 ));
             }
-            Err(error) if error.is::<storage::NotFound>() => (load_original_canvas().await?, 0, None),
+            Err(error) if error.is::<storage::NotFound>() => {
+                let (pixels, changed) = load_palette_canvas().await?;
+                (pixels, changed, None)
+            }
             Err(error) => return Err(error),
         };
-        if pixels.len() != SIZE * SIZE || pixels.iter().any(|&color| color as usize >= PALETTE.len()) {
-            return Err(laravel::abort_with(
-                500,
-                "Canvas snapshot is corrupt; refusing to overwrite it",
-            ));
-        }
 
         Ok(Self {
             state: Mutex::new(State {
-                painted: pixels.iter().filter(|&&color| color != 0).count(),
                 pixels,
                 pending: BTreeMap::new(),
                 visitors: BTreeMap::new(),
@@ -107,30 +102,25 @@ impl Canvas {
     }
 
     pub async fn place(&self, data: &[u8]) -> Result<(), PlacementError> {
-        if data.is_empty() || data.len() > 4096 || !data.len().is_multiple_of(4) {
+        if data.is_empty() || data.len() > 6144 || !data.len().is_multiple_of(6) {
             return Err(PlacementError::Invalid);
         }
-        for pixel in data.as_chunks::<4>().0 {
+        for pixel in data.as_chunks::<6>().0 {
             let index = u32::from_le_bytes([pixel[0], pixel[1], pixel[2], 0]) as usize;
-            if index >= SIZE * SIZE || pixel[3] as usize >= PALETTE.len() {
+            if index >= SIZE * SIZE {
                 return Err(PlacementError::Invalid);
             }
         }
 
         let mut state = self.state.lock().await;
-        for pixel in data.as_chunks::<4>().0 {
+        for pixel in data.as_chunks::<6>().0 {
             let index = u32::from_le_bytes([pixel[0], pixel[1], pixel[2], 0]) as usize;
-            let color = pixel[3];
-            if state.pixels[index] == color {
+            let color = [pixel[3], pixel[4], pixel[5]];
+            let offset = index * 3;
+            if state.pixels[offset..offset + 3] == color {
                 continue;
             }
-            if state.pixels[index] == 0 {
-                state.painted += 1;
-            }
-            if color == 0 {
-                state.painted -= 1;
-            }
-            state.pixels[index] = color;
+            state.pixels[offset..offset + 3].copy_from_slice(&color);
             state.pending.insert(index, color);
             state.changed += 1;
             state.presence_dirty = true;
@@ -147,7 +137,7 @@ impl Canvas {
             Visitor {
                 name: format!("Player {id}"),
                 position: None,
-                color: 5,
+                color: 0xe50000,
             },
         );
         state.presence_dirty = true;
@@ -160,8 +150,8 @@ impl Canvas {
         state.presence_dirty = true;
     }
 
-    pub async fn update_visitor(&self, id: u32, name: &str, position: Option<(u16, u16)>, color: u8) -> bool {
-        if color as usize >= PALETTE.len() || position.is_some_and(|(x, y)| x as usize >= SIZE || y as usize >= SIZE) {
+    pub async fn update_visitor(&self, id: u32, name: &str, position: Option<(u16, u16)>, color: u32) -> bool {
+        if color > 0xffffff || position.is_some_and(|(x, y)| x as usize >= SIZE || y as usize >= SIZE) {
             return false;
         }
         let mut state = self.state.lock().await;
@@ -190,12 +180,12 @@ impl Canvas {
             return;
         }
 
-        let mut batch = Vec::with_capacity(1 + state.pending.len() * 4);
+        let mut batch = Vec::with_capacity(1 + state.pending.len() * 6);
         batch.push(1);
         for (index, color) in std::mem::take(&mut state.pending) {
             let index = (index as u32).to_le_bytes();
             batch.extend_from_slice(&index[..3]);
-            batch.push(color);
+            batch.extend_from_slice(&color);
         }
         let _ = self.changes.send(batch.into());
     }
@@ -217,6 +207,37 @@ impl Canvas {
         tracing::info!(changed, "Saved canvas snapshot");
         Ok(())
     }
+}
+
+async fn load_palette_canvas() -> laravel::Result<(Vec<u8>, u64)> {
+    let (indexed, changed) = match storage::get("canvas-v2.bin").await {
+        Ok(bytes) if bytes.len() == 8 + SIZE * SIZE => {
+            (bytes[8..].to_vec(), u64::from_le_bytes(bytes[..8].try_into()?))
+        }
+        Ok(_) => {
+            return Err(laravel::abort_with(
+                500,
+                "Canvas snapshot is corrupt; refusing to overwrite it",
+            ));
+        }
+        Err(error) if error.is::<storage::NotFound>() => (load_original_canvas().await?, 0),
+        Err(error) => return Err(error),
+    };
+    let palette: Vec<_> = PALETTE
+        .iter()
+        .map(|hex| u32::from_str_radix(&hex[1..], 16))
+        .collect::<Result<_, _>>()?;
+    let mut pixels = Vec::with_capacity(SIZE * SIZE * 3);
+    for index in indexed {
+        let Some(color) = palette.get(index as usize) else {
+            return Err(laravel::abort_with(
+                500,
+                "Canvas snapshot is corrupt; refusing to overwrite it",
+            ));
+        };
+        pixels.extend_from_slice(&color.to_be_bytes()[1..]);
+    }
+    Ok((pixels, changed))
 }
 
 async fn load_original_canvas() -> laravel::Result<Vec<u8>> {

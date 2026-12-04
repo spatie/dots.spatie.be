@@ -5,7 +5,7 @@ use laravel::{
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
-use super::canvas::{Canvas, PALETTE, SIZE};
+use super::canvas::{Canvas, SIZE};
 
 const INDEX: &str = "history/index-v1.json";
 const PAGE_SIZE: usize = 100;
@@ -105,18 +105,11 @@ fn retention_cutoff() -> i64 {
 }
 
 fn encode_png(pixels: &[u8]) -> laravel::Result<Vec<u8>> {
-    let mut palette = Vec::with_capacity(PALETTE.len() * 3);
-    for color in PALETTE {
-        let rgb = u32::from_str_radix(&color[1..], 16)?;
-        palette.extend_from_slice(&rgb.to_be_bytes()[1..]);
-    }
-
     let mut bytes = Vec::new();
     {
         let mut encoder = png::Encoder::new(&mut bytes, SIZE as u32, SIZE as u32);
-        encoder.set_color(png::ColorType::Indexed);
+        encoder.set_color(png::ColorType::Rgb);
         encoder.set_depth(png::BitDepth::Eight);
-        encoder.set_palette(palette);
         let mut writer = encoder.write_header()?;
         writer.write_image_data(pixels)?;
         writer.finish()?;

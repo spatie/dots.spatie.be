@@ -18,8 +18,8 @@ pub async fn show(upgrade: WebSocketUpgrade, headers: HeaderMap, canvas: Inject<
     }
 
     upgrade
-        .max_message_size(4096)
-        .max_frame_size(4096)
+        .max_message_size(6144)
+        .max_frame_size(6144)
         .on_upgrade(move |socket| async move {
             canvas_socket::serve(socket, &canvas).await;
         })

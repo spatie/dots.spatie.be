@@ -28,18 +28,20 @@ async fn captures_keep_exact_pixels_across_the_schedule_change_and_restarts(app:
     app.travel_to("2026-12-04T22:59:59Z".parse::<Timestamp>()?);
     let first = laravel::now().timestamp().as_second();
     let canvas = app.resolve::<Canvas>().await;
-    canvas.place(&[3, 2, 3, 12, 143, 208, 3, 15]).await?;
+    canvas.place(&[3, 2, 3, 18, 171, 239, 143, 208, 3, 130, 0, 128]).await?;
     app.resolve::<CanvasHistory>().await.capture(&canvas).await?;
 
     let bytes = storage::get(&format!("history/{first}.png")).await?;
     let mut reader = png::Decoder::new(Cursor::new(&bytes)).read_info()?;
     assert_eq!((reader.info().width, reader.info().height), (1000, 1000));
-    assert_eq!(&reader.info().palette.as_deref().unwrap()[36..39], &[0, 131, 199]);
+    assert_eq!(reader.info().color_type, png::ColorType::Rgb);
     let mut decoded = vec![0; reader.output_buffer_size().unwrap()];
     reader.next_frame(&mut decoded)?;
-    assert_eq!((decoded[197_123], decoded[249_999], decoded[123_197]), (12, 15, 0));
+    assert_eq!(&decoded[591_369..591_372], &[18, 171, 239]);
+    assert_eq!(&decoded[749_997..750_000], &[130, 0, 128]);
+    assert_eq!(&decoded[369_591..369_594], &[255, 255, 255]);
 
-    canvas.place(&[3, 2, 3, 5]).await?;
+    canvas.place(&[3, 2, 3, 229, 0, 0]).await?;
     let restored = CanvasHistory::load().await?;
     restored.capture(&canvas).await?;
     assert_eq!(restored.image(first).await?, bytes);
