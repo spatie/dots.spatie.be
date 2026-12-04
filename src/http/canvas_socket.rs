@@ -81,7 +81,7 @@ async fn update_presence(canvas: &Canvas, visitor: u32, message: &str) -> bool {
     let Some(name) = input["name"].as_str() else {
         return false;
     };
-    let Some(color) = input["color"].as_u64().and_then(|n| u8::try_from(n).ok()) else {
+    let Some(color) = input["color"].as_u64().and_then(|n| u32::try_from(n).ok()) else {
         return false;
     };
     let position = match (input["x"].as_u64(), input["y"].as_u64()) {
