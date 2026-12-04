@@ -253,7 +253,8 @@
         touch-action: none;
         cursor: crosshair;
       }
-      #viewport[data-tool="pan"] {
+      #viewport[data-tool="pan"],
+      #viewport[data-space="true"] {
         cursor: grab;
       }
       #viewport[data-dragging="true"] {
@@ -1034,7 +1035,7 @@
           <div
             id="viewport"
             tabindex="0"
-            aria-label="Pixel canvas. Drag to draw. Choose the hand tool to pan. Scroll or pinch to zoom. Arrow keys move the target; Enter paints."
+            aria-label="Pixel canvas. Drag to draw. Hold Space and drag, or choose the hand tool, to pan. Scroll or pinch to zoom. Arrow keys move the target; Enter paints."
             data-tool="draw"
           >
             <div id="board">
@@ -1304,6 +1305,7 @@
         self = 0;
       let hover = null,
         stroke = null,
+        space = false,
         pinch = null,
         fitted = false,
         initialized = false,
@@ -1440,7 +1442,7 @@
       }
       function cursor() {
         const p = hover ? pixel(hover) : document.activeElement === view ? target : null;
-        $("cursor").style.display = valid(p) && tool !== "pan" && scale >= 3 ? "block" : "none";
+        $("cursor").style.display = valid(p) && tool !== "pan" && !space && scale >= 3 ? "block" : "none";
         if (valid(p)) {
           $("coordinates").textContent = `x ${p.x} / y ${p.y}`;
           Object.assign($("cursor").style, {
@@ -1632,7 +1634,7 @@
           return;
         }
         const point = pixel(p),
-          pan = tool === "pan" || event.button === 1 || event.altKey;
+          pan = tool === "pan" || space || event.button === 1 || event.altKey;
         stroke = {
           id: event.pointerId,
           start: point,
@@ -1745,13 +1747,30 @@
             $(id).removeAttribute("aria-invalid");
           });
           center(target);
-        } else if (event.key === "Enter" || event.key === " ") {
+        } else if (event.key === "Enter") {
           event.preventDefault();
           paint(target);
           flush();
           feedback(`Painted ${target.x}, ${target.y}.`);
         }
       };
+      function holdSpace(held) {
+        space = held;
+        view.dataset.space = String(held);
+        cursor();
+      }
+      document.addEventListener("keydown", (event) => {
+        if (event.key !== " " || event.target.closest("input, textarea, select")) return;
+        if (!hover && document.activeElement !== view) return;
+        event.preventDefault();
+        if (!space) holdSpace(true);
+      });
+      document.addEventListener("keyup", (event) => {
+        if (event.key !== " " || !space) return;
+        event.preventDefault();
+        holdSpace(false);
+      });
+      window.addEventListener("blur", () => holdSpace(false));
       view.onfocus = cursor;
       view.onblur = cursor;
       ["draw", "line", "pan"].forEach(
