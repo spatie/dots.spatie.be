@@ -1044,7 +1044,7 @@
             </div>
             <div id="cursors" aria-hidden="true"></div>
           </div>
-          <section class="player" aria-label="Your player">
+          <section class="player" aria-label="Your player" hidden>
             <div class="player-top">
               <svg
                 class="player-art"
@@ -1406,6 +1406,8 @@
           display: scale >= 6 ? "block" : "none",
           backgroundSize: `${scale}px ${scale}px`,
         });
+        document.querySelector(".player").hidden =
+          size * scale <= Math.min(view.clientWidth, view.clientHeight);
         $("zoom").textContent = `${Math.round(scale * 100)}%`;
         const start = world({ x: 0, y: 0 }),
           end = world({ x: view.clientWidth, y: view.clientHeight });
@@ -1430,8 +1432,8 @@
       function fit() {
         const narrow = matchMedia("(max-width: 700px)").matches;
         const top = narrow
-          ? document.querySelector(".player").offsetTop +
-            document.querySelector(".player").offsetHeight +
+          ? document.querySelector(".navigation").offsetTop +
+            document.querySelector(".navigation").offsetHeight +
             16
           : 51;
         const bottom = narrow ? document.querySelector(".canvas-stats").offsetHeight + 28 : 99;
