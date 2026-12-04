@@ -17,6 +17,7 @@ serde_json = "1"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "sync", "time"] }
 tracing = "0.1"
+flareapp = { version = "0.3.4", features = ["laravel"] }
 
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
@@ -28,3 +29,6 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+[profile.release]
+debug = "limited"

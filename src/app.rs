@@ -6,6 +6,9 @@ use crate::{routes, services::canvas::Canvas};
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
+        .with_providers(|providers| {
+            providers.add(flareapp::laravel::provider(flareapp::config!()));
+        })
         .with_services(|app| {
             app.singleton(async |_| Canvas::load().await);
         })
