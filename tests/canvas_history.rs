@@ -23,7 +23,7 @@ fn history_app() -> Application {
 }
 
 #[laravel::test(app = history_app)]
-async fn captures_keep_exact_pixels_across_the_schedule_change_and_restarts(app: Application) -> laravel::Result<()> {
+async fn captures_keep_exact_pixels_across_midnight_and_restarts(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
     app.travel_to("2026-12-04T22:59:59Z".parse::<Timestamp>()?);
     let first = laravel::now().timestamp().as_second();
@@ -50,8 +50,8 @@ async fn captures_keep_exact_pixels_across_the_schedule_change_and_restarts(app:
     restored.capture(&canvas).await?;
     let page = restored.page(1).await;
     assert_eq!(page["captures"], json!([first + 1, first]));
-    assert_eq!(page["next_capture_at"], first + 1801);
-    assert_eq!(page["capture_interval_seconds"], 1800);
+    assert_eq!(page["next_capture_at"], first + 601);
+    assert_eq!(page["capture_interval_seconds"], 600);
     let reloaded = CanvasHistory::load().await?;
     assert_eq!(reloaded.page(1).await["captures"], page["captures"]);
     assert!(reloaded.image(first + 2).await.is_err());
@@ -74,9 +74,7 @@ async fn captures_keep_exact_pixels_across_the_schedule_change_and_restarts(app:
 }
 
 #[laravel::test(app = history_app)]
-async fn captures_use_ten_minute_slots_today_and_half_hour_slots_after_brussels_midnight(
-    app: Application,
-) -> laravel::Result<()> {
+async fn captures_keep_ten_minute_slots_after_brussels_midnight(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
     let history = app.resolve::<CanvasHistory>().await;
     let canvas = app.resolve::<Canvas>().await;
@@ -96,15 +94,15 @@ async fn captures_use_ten_minute_slots_today_and_half_hour_slots_after_brussels_
     canvas.place(&[0, 0, 0, 18, 171, 239]).await?;
     history.capture(&canvas).await?;
     let midnight = laravel::now().timestamp().as_second();
-    app.travel(10.minutes());
-    history.capture(&canvas).await?;
-    assert_eq!(history.page(1).await["total"], 3);
-    assert_eq!(history.page(1).await["next_capture_at"], midnight + 1800);
-    app.travel(20.minutes());
+    app.travel(9.minutes());
     canvas.place(&[0, 0, 0, 255, 255, 255]).await?;
     history.capture(&canvas).await?;
+    assert_eq!(history.page(1).await["total"], 3);
+    assert_eq!(history.page(1).await["next_capture_at"], midnight + 600);
+    app.travel(1.minute());
+    history.capture(&canvas).await?;
     assert_eq!(history.page(1).await["total"], 4);
-    assert_eq!(history.page(1).await["next_capture_at"], midnight + 3600);
+    assert_eq!(history.page(1).await["next_capture_at"], midnight + 1200);
     Ok(())
 }
 
@@ -235,7 +233,7 @@ async fn unchanged_intervals_skip_images_and_advance_the_countdown(app: Applicat
         app.get("/history/captures")
             .await
             .assert_ok()
-            .assert_json(json!({"captures": [first], "total": 1, "next_capture_at": first + (slot + 1) * 1800}));
+            .assert_json(json!({"captures": [first], "total": 1, "next_capture_at": first + slot * 1800 + 600}));
         assert!(storage::get(&format!("history/{at}.png")).await.is_err());
         assert_eq!(storage::get("history/index-v1.json").await?, index);
     }
@@ -289,7 +287,7 @@ async fn unchanged_ticks_still_expire_the_last_capture(app: Application) -> lara
     );
     assert_eq!(
         history.page(1).await["next_capture_at"],
-        laravel::now().timestamp().as_second() + 1799
+        laravel::now().timestamp().as_second() + 599
     );
     let restored = CanvasHistory::load().await?;
     restored.capture(&canvas).await?;
@@ -314,12 +312,12 @@ async fn restarts_preserve_the_captured_counter_and_skip_unchanged_intervals(app
     app.travel(30.minutes());
     restored_history.capture(&restored_canvas).await?;
     assert_eq!(restored_history.page(1).await["captures"], json!([first]));
-    assert_eq!(restored_history.page(1).await["next_capture_at"], first + 3600);
+    assert_eq!(restored_history.page(1).await["next_capture_at"], first + 2400);
     app.travel(30.minutes());
     let reloaded = CanvasHistory::load().await?;
     reloaded.capture(&restored_canvas).await?;
     assert_eq!(reloaded.page(1).await["total"], 1);
-    assert_eq!(reloaded.page(1).await["next_capture_at"], first + 5400);
+    assert_eq!(reloaded.page(1).await["next_capture_at"], first + 4200);
 
     restored_canvas.place(&[0, 0, 0, 229, 0, 0]).await?;
     restored_canvas.snapshot().await?;
@@ -357,7 +355,7 @@ async fn legacy_indexes_get_one_baseline_then_skip_unchanged_captures_across_res
     let restored = CanvasHistory::load().await?;
     restored.capture(&canvas).await?;
     assert_eq!(restored.page(1).await["captures"], json!([first + 1800, first]));
-    assert_eq!(restored.page(1).await["next_capture_at"], first + 5400);
+    assert_eq!(restored.page(1).await["next_capture_at"], first + 4200);
     Ok(())
 }
 
@@ -393,7 +391,7 @@ async fn failed_png_and_index_writes_do_not_mark_changes_or_intervals_as_capture
     storage::delete_directory("history/index-v1.json").await?;
     history.capture(&canvas).await?;
     assert_eq!(history.page(1).await["captures"], json!([at, first]));
-    assert_eq!(history.page(1).await["next_capture_at"], at + 1800);
+    assert_eq!(history.page(1).await["next_capture_at"], at + 600);
     assert!(!history.image(at).await?.is_empty());
     assert_eq!(
         storage::json::<serde_json::Value>("history/index-v1.json").await?,
