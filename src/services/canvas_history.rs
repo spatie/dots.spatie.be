@@ -10,8 +10,7 @@ use super::canvas::{Canvas, SIZE};
 
 const INDEX: &str = "history/index-v1.json";
 const PAGE_SIZE: usize = 100;
-// 5 December 2026 at midnight in Europe/Brussels.
-const HALF_HOURLY_FROM: i64 = 1_796_425_200;
+const CAPTURE_INTERVAL: i64 = 600;
 
 pub struct CanvasHistory {
     state: Mutex<State>,
@@ -74,10 +73,9 @@ impl CanvasHistory {
             state.captures.drain(..expired);
         }
 
-        let interval = capture_interval(captured_at);
         if state
             .checked_at
-            .is_some_and(|last| last / interval >= captured_at / interval)
+            .is_some_and(|last| last / CAPTURE_INTERVAL >= captured_at / CAPTURE_INTERVAL)
         {
             return Ok(());
         }
@@ -113,8 +111,9 @@ impl CanvasHistory {
         let start = end.saturating_sub(PAGE_SIZE);
         let items: Vec<_> = captures[start..end].iter().rev().copied().collect();
         let now = laravel::now().timestamp().as_second();
-        let interval = capture_interval(now);
-        let checked_this_interval = state.checked_at.is_some_and(|last| last / interval >= now / interval);
+        let checked_this_interval = state
+            .checked_at
+            .is_some_and(|last| last / CAPTURE_INTERVAL >= now / CAPTURE_INTERVAL);
 
         json!({
             "captures": items,
@@ -123,8 +122,8 @@ impl CanvasHistory {
             "pages": pages,
             "per_page": PAGE_SIZE,
             "server_time": now,
-            "capture_interval_seconds": interval,
-            "next_capture_at": (now / interval + i64::from(checked_this_interval)) * interval,
+            "capture_interval_seconds": CAPTURE_INTERVAL,
+            "next_capture_at": (now / CAPTURE_INTERVAL + i64::from(checked_this_interval)) * CAPTURE_INTERVAL,
         })
     }
 
@@ -135,10 +134,6 @@ impl CanvasHistory {
 
         storage::get(&format!("history/{captured_at}.png")).await
     }
-}
-
-fn capture_interval(timestamp: i64) -> i64 {
-    if timestamp < HALF_HOURLY_FROM { 600 } else { 1800 }
 }
 
 fn retention_cutoff() -> i64 {
