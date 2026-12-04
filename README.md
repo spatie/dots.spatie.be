@@ -30,7 +30,7 @@ cargo clippy --all-targets --all-features --locked -- -D warnings
 - The client reconnects with backoff and resynchronizes from a full snapshot. Slow receivers also get a fresh snapshot. Unsynced optimistic strokes can be lost on disconnection.
 - A five-second server Ping keeps Cloud's proxy from closing idle connections. The browser responds with Pong automatically.
 - Dirty canvases are snapshotted every five seconds and on graceful shutdown. Boot loads the snapshot and refuses corrupt data or storage errors instead of silently starting over.
-- The page is plain HTML/CSS/JavaScript compiled into the Rust binary. It has an isometric 8-bit style, a switchable flat view, a minimap, pencil/line/pan tools, and scroll/pinch zoom. Arrow keys move a keyboard target; Enter paints it. Coordinates offer another keyboard-accessible placement path.
+- The page is plain HTML/CSS/JavaScript compiled into the Rust binary. It has a flat 8-bit style, a minimap, pencil/line/pan tools, and scroll/pinch zoom. Drawing works at every zoom, including the full-canvas overview. Arrow keys move a keyboard target; Enter paints it. Coordinates offer another keyboard-accessible placement path without changing the zoom.
 
 ### Binary protocol
 

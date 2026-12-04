@@ -52,6 +52,9 @@
       button {
         cursor: pointer;
       }
+      input {
+        font-size: 16px;
+      }
       button:focus-visible,
       input:focus-visible,
       #viewport:focus-visible,
@@ -182,10 +185,7 @@
         transform-origin: 0 0;
         background: white;
         outline: 2px solid var(--ink);
-        box-shadow:
-          10px 10px 0 #a5b08d,
-          12px 12px 0 var(--ink),
-          22px 22px 0 #28352d26;
+        box-shadow: 5px 5px 0 #28352d30;
         pointer-events: none;
       }
       #canvas,
@@ -252,7 +252,7 @@
         position: absolute;
         top: 20px;
         left: 22px;
-        width: 204px;
+        width: 240px;
         padding: 12px;
         background: var(--panel);
         border: 2px solid var(--ink);
@@ -280,31 +280,33 @@
         font-size: 12px;
       }
       #name-form {
-        display: flex;
-        border: 1px solid var(--ink);
-        background: white;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 6px;
+      }
+      #name-form label {
+        grid-column: 1 / -1;
+        margin: 0;
+        font-size: 11px;
       }
       #name {
         width: 100%;
         min-width: 0;
         height: 44px;
-        padding: 0 8px;
-        border: 0;
-        background: transparent;
+        padding: 0 10px;
+        border: 1px solid var(--ink);
+        border-radius: 0;
+        background: white;
         font-size: 16px;
       }
       #name-form button {
-        border: 0;
-        border-left: 1px solid var(--ink);
-        min-width: 44px;
-        padding: 0 6px;
+        border: 1px solid var(--ink);
+        min-width: 56px;
+        height: 44px;
+        padding: 0 10px;
         background: var(--yellow);
-        font-size: 11px;
-      }
-      .player label {
-        display: block;
-        font-size: 10px;
-        margin-bottom: 5px;
+        font-size: 12px;
+        box-shadow: 2px 2px 0 var(--ink);
       }
       .navigation {
         position: absolute;
@@ -342,10 +344,7 @@
         min-width: 44px;
         text-align: center;
         font-size: 10px;
-      }
-      #iso {
-        border-left: 1px solid #28352d40;
-        margin-left: 3px;
+        font-variant-numeric: tabular-nums;
       }
       .overview {
         position: absolute;
@@ -465,7 +464,7 @@
       #palette {
         display: grid;
         grid-template-columns: repeat(16, minmax(0, 1fr));
-        gap: 8px;
+        gap: 10px;
         padding-bottom: 4px;
       }
       .swatch {
@@ -478,9 +477,7 @@
       }
       .swatch[aria-pressed="true"] {
         outline: 2px solid var(--ink);
-        outline-offset: 3px;
-        transform: translateY(-3px);
-        box-shadow: 0 6px 0 var(--ink);
+        outline-offset: 2px;
       }
       .swatch[aria-pressed="true"]::after {
         content: "✓";
@@ -514,24 +511,27 @@
         gap: 6px;
       }
       .field {
-        display: flex;
-        align-items: center;
+        position: relative;
         height: 44px;
-        border: 1px solid var(--ink);
-        background: var(--panel);
       }
       .field label {
-        padding-left: 8px;
-        font-size: 10px;
+        position: absolute;
+        left: 10px;
+        top: 50%;
+        translate: 0 -50%;
+        font-size: 12px;
+        cursor: text;
       }
       .field input {
-        width: 60px;
+        width: 96px;
         min-width: 0;
         height: 100%;
-        border: 0;
-        background: transparent;
-        padding: 0 6px;
+        border: 1px solid var(--ink);
+        border-radius: 0;
+        background: white;
+        padding: 0 6px 0 28px;
         font-size: 16px;
+        font-variant-numeric: tabular-nums;
       }
       #place {
         min-height: 44px;
@@ -539,7 +539,7 @@
         border: 1px solid var(--ink);
         box-shadow: 2px 2px 0 var(--ink);
         padding: 0 14px;
-        font-size: 11px;
+        font-size: 12px;
       }
       #place:disabled {
         background: #dddfd0;
@@ -552,7 +552,7 @@
       @media (hover: hover) and (pointer: fine) {
         .swatch:hover {
           outline: 2px solid var(--ink);
-          outline-offset: 3px;
+          outline-offset: 2px;
         }
         .navigation button:hover {
           background: #e7ecd9;
@@ -564,6 +564,11 @@
         .credit:hover {
           text-decoration: underline;
           text-underline-offset: 3px;
+        }
+      }
+      @media (max-width: 1000px) {
+        #palette {
+          grid-template-columns: repeat(8, minmax(0, 1fr));
         }
       }
       @media (max-width: 900px) {
@@ -578,13 +583,10 @@
         }
         .player {
           left: 16px;
-          width: 180px;
+          width: 220px;
         }
         .navigation button {
           padding: 0 8px;
-        }
-        #zoom {
-          display: none;
         }
         .hint {
           max-width: 300px;
@@ -619,20 +621,12 @@
         .player {
           top: 82px;
           left: 12px;
-          width: 204px;
+          width: 236px;
           padding: 8px;
           box-shadow: 3px 3px 0 var(--ink);
         }
         .player-top {
           display: none;
-        }
-        .player label {
-          font-size: 9px;
-          margin-bottom: 3px;
-        }
-        #name {
-          height: 40px;
-          font-size: 16px;
         }
         .navigation {
           top: 12px;
@@ -645,13 +639,10 @@
         }
         .navigation button {
           padding: 0 5px;
-          min-width: 40px;
+          min-width: 44px;
         }
         .divider {
           margin: 0 2px;
-        }
-        #iso {
-          font-size: 10px;
         }
         #fit {
           font-size: 10px;
@@ -704,7 +695,6 @@
         }
         #palette {
           grid-template-columns: repeat(8, minmax(0, 1fr));
-          gap: 8px;
         }
         .dock-bottom {
           margin-top: 12px;
@@ -727,15 +717,20 @@
           padding: 0 10px;
         }
       }
-      @media (max-width: 420px) {
+      @media (max-width: 480px) {
         #palette {
           grid-template-columns: repeat(6, minmax(0, 1fr));
         }
         .navigation .divider {
           display: none;
         }
-        #iso {
-          margin-left: 0;
+      }
+      @media (max-width: 360px) {
+        #zoom {
+          display: none;
+        }
+        #palette {
+          grid-template-columns: repeat(5, minmax(0, 1fr));
         }
       }
     </style>
@@ -807,18 +802,19 @@
               <p><strong>Your player</strong>No cooldown.<br />Just draw.</p>
             </div>
             <form id="name-form">
-              <div style="min-width: 0">
-                <label for="name">Your player name</label
-                ><input
-                  id="name"
-                  maxlength="24"
-                  value=""
-                  placeholder="Choose a name"
-                  autocomplete="off"
-                  spellcheck="false"
-                />
-              </div>
-              <button aria-label="Set player name">Set</button>
+              <label for="name">Your player name</label
+              ><input
+                id="name"
+                type="text"
+                maxlength="24"
+                value=""
+                placeholder="Choose a name"
+                autocomplete="off"
+                spellcheck="false"
+                data-1p-ignore
+                data-lpignore="true"
+              />
+              <button type="submit" aria-label="Set player name">Set</button>
             </form>
           </section>
           <nav class="navigation" aria-label="Canvas controls">
@@ -849,8 +845,7 @@
             ><button id="in" aria-label="Zoom in" title="Zoom in">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14" /></svg>
             </button>
-            <button id="fit" title="See the whole canvas">Fit</button
-            ><button id="iso" aria-pressed="true" title="Toggle isometric view">3D / 2D</button>
+            <button id="fit" title="See the whole canvas">Fit</button>
           </nav>
           <div class="overview" aria-hidden="true">
             <div class="map">
@@ -885,6 +880,7 @@
                   ><input
                     id="x"
                     type="number"
+                    inputmode="numeric"
                     min="0"
                     max="499"
                     value="250"
@@ -897,6 +893,7 @@
                   ><input
                     id="y"
                     type="number"
+                    inputmode="numeric"
                     min="0"
                     max="499"
                     value="250"
@@ -904,7 +901,7 @@
                     autocomplete="off"
                   />
                 </div>
-                <button id="place" disabled>Paint pixel</button>
+                <button id="place" type="submit" disabled>Paint pixel</button>
               </form>
             </div>
           </div>
@@ -966,8 +963,7 @@
         ready = false,
         active = true,
         retry = 500,
-        self = 0,
-        iso = true;
+        self = 0;
       let hover = null,
         stroke = null,
         pinch = null,
@@ -986,6 +982,7 @@
       try {
         $("name").value = localStorage.getItem("dots-name") || "";
       } catch {}
+      let playerName = $("name").value;
       config.palette.forEach((color, index) => {
         const button = document.createElement("button");
         button.className = "swatch";
@@ -1027,14 +1024,8 @@
         context.putImageData(image, 0, 0);
         minimap.drawImage(canvas, 0, 0);
       }
-      function project(x, y) {
-        return iso ? { x: (x - y) * 0.8660254, y: (x + y) * 0.5 } : { x, y };
-      }
-      function unproject(x, y) {
-        return iso ? { x: x / 1.7320508 + y, y: y - x / 1.7320508 } : { x, y };
-      }
       function world(point) {
-        return unproject((point.x - offsetX) / scale, (point.y - offsetY) / scale);
+        return { x: (point.x - offsetX) / scale, y: (point.y - offsetY) / scale };
       }
       function pixel(point) {
         const p = world(point);
@@ -1055,9 +1046,7 @@
         Object.assign($("board").style, {
           width: `${size * scale}px`,
           height: `${size * scale}px`,
-          transform: iso
-            ? `matrix(.8660254,.5,-.8660254,.5,${offsetX},${offsetY})`
-            : `translate(${offsetX}px,${offsetY}px)`,
+          transform: `translate(${offsetX}px,${offsetY}px)`,
         });
         Object.assign($("grid").style, {
           display: scale >= 6 ? "block" : "none",
@@ -1084,21 +1073,17 @@
         drawVisitors();
       }
       function center(point) {
-        const p = project(point.x + 0.5, point.y + 0.5);
-        offsetX = view.clientWidth / 2 - p.x * scale;
-        offsetY = view.clientHeight / 2 - p.y * scale;
+        offsetX = view.clientWidth / 2 - (point.x + 0.5) * scale;
+        offsetY = view.clientHeight / 2 - (point.y + 0.5) * scale;
         transform();
       }
       function fit() {
-        scale = Math.min(
-          (view.clientWidth - 70) / (size * (iso ? 1.7320508 : 1)),
-          (view.clientHeight - 150) / size,
-        );
+        scale = Math.min((view.clientWidth - 70) / size, (view.clientHeight - 150) / size);
         center({ x: 249.5, y: 249.5 });
         offsetY -= 24;
         transform();
         fitted = true;
-        feedback("Click the canvas to zoom in and draw.");
+        feedback("Draw at any zoom. Scroll or pinch for a closer look.");
       }
       function zoom(factor, x = view.clientWidth / 2, y = view.clientHeight / 2) {
         const next = Math.max(0.2, Math.min(40, scale * factor));
@@ -1138,8 +1123,7 @@
             $("cursors").append(element);
             remotes.set(visitor.id, element);
           }
-          const p = project(visitor.x + 0.5, visitor.y + 0.5);
-          element.style.transform = `translate(${offsetX + p.x * scale}px,${offsetY + p.y * scale}px)`;
+          element.style.transform = `translate(${offsetX + (visitor.x + 0.5) * scale}px,${offsetY + (visitor.y + 0.5) * scale}px)`;
           element.style.setProperty("--player-color", config.palette[visitor.color]);
           element.firstChild.textContent = visitor.name;
         }
@@ -1207,7 +1191,7 @@
           const p = hover ? pixel(hover) : null;
           socket.send(
             JSON.stringify({
-              name: $("name").value || `Player ${self}`,
+              name: playerName || `Player ${self}`,
               x: valid(p) ? p.x : null,
               y: valid(p) ? p.y : null,
               color: selected,
@@ -1313,7 +1297,6 @@
           last: point,
           screen: p,
           pan,
-          zoom: scale < 6,
         };
         if (!pan && !ready) feedback("Not connected yet. Drawing will be ready shortly.", "error");
         presenceDirty = true;
@@ -1344,9 +1327,8 @@
             fitted = false;
             transform();
             view.dataset.dragging = "true";
-          } else if (!stroke.zoom && tool === "draw" && valid(p) && valid(stroke.last))
-            line(stroke.last, p, paint);
-          else if (!stroke.zoom && tool === "line" && valid(p) && valid(stroke.start)) {
+          } else if (tool === "draw" && valid(p) && valid(stroke.last)) line(stroke.last, p, paint);
+          else if (tool === "line" && valid(p) && valid(stroke.start)) {
             preview.clearRect(0, 0, size, size);
             preview.fillStyle = config.palette[selected];
             line(stroke.start, p, (q) => preview.fillRect(q.x, q.y, 1, 1));
@@ -1359,16 +1341,11 @@
       view.onpointerup = (event) => {
         if (stroke && stroke.id === event.pointerId) {
           const p = pixel(position(event));
-          if (!stroke.pan && stroke.zoom && valid(p)) {
-            scale = 12;
-            center(p);
-            fitted = false;
-            feedback("Drag to draw. Choose the line tool for straight strokes.");
-          } else if (!stroke.pan && tool === "line" && valid(p) && valid(stroke.start))
+          if (!stroke.pan && tool === "line" && valid(p) && valid(stroke.start))
             line(stroke.start, p, paint);
           else if (!stroke.pan && tool === "draw" && valid(p) && valid(stroke.last))
             line(stroke.last, p, paint);
-          if (!stroke.pan && !stroke.zoom && ready) {
+          if (!stroke.pan && ready) {
             $("x").value = target.x;
             $("y").value = target.y;
             feedback("Keep drawing. Your strokes are shared live.");
@@ -1421,7 +1398,6 @@
           hover = null;
           $("x").value = target.x;
           $("y").value = target.y;
-          if (scale < 6) scale = 12;
           center(target);
         } else if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
@@ -1453,18 +1429,10 @@
       $("in").onclick = () => zoom(1.5);
       $("out").onclick = () => zoom(1 / 1.5);
       $("fit").onclick = fit;
-      $("iso").onclick = () => {
-        const p = world({ x: view.clientWidth / 2, y: view.clientHeight / 2 });
-        iso = !iso;
-        $("iso").setAttribute("aria-pressed", String(iso));
-        if (fitted) fit();
-        else center({ x: p.x - 0.5, y: p.y - 0.5 });
-      };
       $("coordinate-form").onsubmit = (event) => {
         event.preventDefault();
         const p = { x: Number($("x").value), y: Number($("y").value) };
         if (valid(p)) {
-          if (scale < 6) scale = 12;
           center(p);
           fitted = false;
           paint(p);
@@ -1475,6 +1443,7 @@
       $("name-form").onsubmit = (event) => {
         event.preventDefault();
         $("name").value = $("name").value.trim().slice(0, 24);
+        playerName = $("name").value;
         try {
           localStorage.setItem("dots-name", $("name").value);
         } catch {}
