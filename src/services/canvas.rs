@@ -101,6 +101,14 @@ impl Canvas {
         self.state.lock().await.pixels.clone()
     }
 
+    pub async fn pixels_if_changed(&self, changed: Option<u64>) -> Option<(Vec<u8>, u64)> {
+        let state = self.state.lock().await;
+        if Some(state.changed) == changed {
+            return None;
+        }
+        Some((state.pixels.clone(), state.changed))
+    }
+
     pub async fn place(&self, data: &[u8]) -> Result<(), PlacementError> {
         if data.is_empty() || data.len() > 6144 || !data.len().is_multiple_of(6) {
             return Err(PlacementError::Invalid);
