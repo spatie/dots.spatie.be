@@ -83,6 +83,7 @@
       }
       button:focus-visible,
       input:focus-visible,
+      .custom-color:has(:focus-visible),
       #viewport:focus-visible,
       a:focus-visible {
         outline: 2px solid var(--ink);
@@ -92,7 +93,8 @@
         cursor: default;
         color: var(--muted);
       }
-      button svg {
+      button svg,
+      .custom-color svg {
         width: 19px;
         height: 19px;
         fill: none;
@@ -530,7 +532,8 @@
         gap: 10px;
         padding-bottom: 4px;
       }
-      .swatch {
+      .swatch,
+      .custom-color {
         position: relative;
         height: 44px;
         padding: 0;
@@ -538,7 +541,8 @@
         background: var(--swatch);
         box-shadow: 0 3px 0 var(--ink);
       }
-      .swatch[aria-pressed="true"] {
+      .swatch[aria-pressed="true"],
+      .custom-color[data-selected="true"] {
         outline: 2px solid var(--ink);
         outline-offset: 2px;
       }
@@ -553,33 +557,21 @@
         font-weight: 700;
       }
       .custom-color {
-        position: relative;
+        --swatch: conic-gradient(#e50000, #e5d900, #02be01, #00d3dd, #0000ea, #cf6ee4, #e50000);
         display: grid;
         place-items: center;
-        border: 1px solid var(--ink);
-        background: conic-gradient(#e50000, #e5d900, #02be01, #00d3dd, #0000ea, #cf6ee4, #e50000);
-        box-shadow: 0 3px 0 var(--ink);
         cursor: pointer;
       }
-      .custom-color:has(#custom-color[data-selected="true"]) {
-        background: var(--selected);
-        outline: 2px solid var(--ink);
-        outline-offset: 2px;
-      }
-      .custom-color:has(:focus-visible) {
-        outline: 2px solid var(--ink);
-        outline-offset: 2px;
+      .custom-color[data-selected="true"] {
+        --swatch: var(--selected);
       }
       .custom-color svg {
         width: 28px;
         height: 28px;
         padding: 4px;
-        fill: none;
-        stroke: var(--ink);
-        stroke-width: 1.8;
+        color: var(--ink);
         background: white;
         border: 1px solid var(--ink);
-        pointer-events: none;
       }
       #custom-color {
         position: absolute;
@@ -589,7 +581,8 @@
         opacity: 0;
         cursor: pointer;
       }
-      button:active:not(:disabled) {
+      button:active:not(:disabled),
+      .custom-color:active {
         translate: 1px 2px;
         box-shadow: none;
       }
@@ -1240,7 +1233,7 @@
         $("name").value = localStorage.getItem("dots-name") || "";
       } catch {}
       let playerName = $("name").value;
-      config.palette.forEach((color, index) => {
+      const swatches = config.palette.map((color, index) => {
         const button = document.createElement("button");
         button.className = "swatch";
         button.type = "button";
@@ -1253,17 +1246,18 @@
         button.title = names[index];
         button.setAttribute("aria-pressed", String(colors[index] === selected));
         button.onclick = () => selectColor(colors[index]);
-        $("palette").lastElementChild.before(button);
+        return button;
       });
+      $("palette").prepend(...swatches);
       function selectColor(color) {
         selected = color;
-        [...$("palette").querySelectorAll(".swatch")].forEach((swatch, i) =>
+        swatches.forEach((swatch, i) =>
           swatch.setAttribute("aria-pressed", String(colors[i] === color)),
         );
         const index = colors.indexOf(color);
         $("selection").textContent = index === -1 ? cssColor(color).toUpperCase() : names[index];
         $("custom-color").value = cssColor(color);
-        $("custom-color").dataset.selected = String(index === -1);
+        $("custom-color").parentElement.dataset.selected = String(index === -1);
         document.documentElement.style.setProperty("--selected", cssColor(color));
         presenceDirty = true;
         cursor();
