@@ -636,8 +636,9 @@
       <div class="intro">
         <h1>Board history</h1>
         <p>
-          A snapshot of the shared canvas every hour.<br />Pick a moment and see what was on the
-          board.
+          A snapshot of the shared canvas
+          <span id="capture-interval">at regular intervals</span>.<br />Pick a moment and see what
+          was on the board.
         </p>
       </div>
       <div id="loading" role="status">Loading the captures…</div>
@@ -649,7 +650,7 @@
         </svg>
         <h2>The first capture is on its way</h2>
         <p>
-          We save the board when the app starts, then once each hour. There aren’t any earlier
+          We save the board when the app starts, then throughout the day. There aren’t any earlier
           captures.
         </p>
         <a class="action" href="/">Back to drawing <span aria-hidden="true">↗</span></a>
@@ -688,7 +689,7 @@
       </section>
       <section class="archive" id="archive" aria-labelledby="archive-title" hidden>
         <div class="archive-heading">
-          <h2 id="archive-title">Hourly captures <span id="count"></span></h2>
+          <h2 id="archive-title">Saved captures <span id="count"></span></h2>
           <button class="text-button" id="refresh" type="button">Refresh</button>
         </div>
         <div id="days"></div>
@@ -706,7 +707,7 @@
         </p></noscript
       >
       <footer>
-        <p>Captured once per hour. All times UTC.</p>
+        <p>Kept for six months. All times UTC.</p>
         <a href="https://github.com/spatie/dots.spatie.be" target="_blank" rel="noopener noreferrer"
           >On GitHub. PRs welcome. ↗</a
         >
@@ -818,6 +819,7 @@
           captures = data.captures;
           currentPage = data.page;
           pages = data.pages;
+          $("capture-interval").textContent = `every ${data.capture_interval_seconds / 60} minutes`;
           $("days").replaceChildren();
           appendThumbnails(captures);
           $("count").textContent = `${data.total.toLocaleString()} saved`;
