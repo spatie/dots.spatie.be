@@ -12,7 +12,7 @@ laravel key:generate
 cargo run -- serve
 ```
 
-Open the address printed by the server. Local snapshots live in `storage/app/private/canvas-v1.bin`.
+Open the address printed by the server. Local snapshots live in `storage/app/private/canvas-v2.bin`.
 
 ```sh
 cargo test
@@ -22,28 +22,29 @@ cargo clippy --all-targets --all-features --locked -- -D warnings
 
 ## How it works
 
-- One process owns a 500 × 500 byte array. The palette has 16 colors.
+- One process owns a 1,000 × 1,000 byte array. The palette has 16 colors. On the first boot without a v2 snapshot, the original 500 × 500 drawing is centered on the larger board; the v1 snapshot is left untouched.
 - `/ws` sends a binary snapshot on connect, then broadcasts changes every 50 ms. Repeated changes to one pixel in a batch collapse to the last color.
 - Freehand drawing and straight lines have no pixel cooldown. The browser interpolates continuous strokes and sends compact batches of up to 1,024 pixels, with immediate local feedback.
 - Names and cursor positions are shared over the same WebSocket, updated at most 20 times per second. The online count measures connected tabs, not unique people. Names are unverified, limited to 24 characters, and remembered in the browser.
-- Live stats show the connected player count and the number of non-white pixels. Clearing a pixel with white decreases the painted count.
+- Live stats show the connected player count, non-white pixels, and total pixel color changes. Erasing counts as a change; repainting the same color does not. The change counter starts at zero when introduced and is saved atomically with the pixels in the v2 snapshot's eight-byte header.
 - The client reconnects with backoff and resynchronizes from a full snapshot. Slow receivers also get a fresh snapshot. Unsynced optimistic strokes can be lost on disconnection.
 - A five-second server Ping keeps Cloud's proxy from closing idle connections. The browser responds with Pong automatically.
 - Dirty canvases are snapshotted every five seconds and on graceful shutdown. Boot loads the snapshot and refuses corrupt data or storage errors instead of silently starting over.
+- `/history` displays hourly PNG captures, newest first, with 100 captures per page. A server tick checks every minute and saves at most one capture per UTC hour, including an initial capture on startup. Images and their index are kept in `history/` on the existing default storage disk. Missed hours are not backfilled. The homepage countdown uses the server clock and waits for a successful capture before counting down to the next hour. No separate scheduler, database, or browser process is needed.
 - The page is plain HTML/CSS/JavaScript compiled into the Rust binary. It has a flat 8-bit style, a minimap, pencil/line/pan tools, and scroll/pinch zoom. Drawing works at every zoom, including the full-canvas overview. Arrow keys move a keyboard target; Enter paints it. Coordinates offer another keyboard-accessible placement path without changing the zoom.
 
 ### Binary protocol
 
-All indices are row-major (`y * 500 + x`), unsigned, little-endian.
+All indices are row-major (`y * 1000 + x`), unsigned, little-endian.
 
 | Direction | Bytes |
 | --- | --- |
 | Client → server (binary) | Repeated three-byte pixel indices and one-byte palette indices, 4–4,096 bytes |
 | Client → server (text) | JSON `{name, x, y, color}`; null coordinates hide a cursor |
-| Snapshot | `0`, then 250,000 palette bytes |
+| Snapshot | `0`, then 1,000,000 palette bytes |
 | Batch | `1`, then repeated three-byte indices and one-byte colors |
 | Placement acknowledgement | `2` |
-| Presence and stats | `3`, then UTF-8 JSON `{visitors: [{id, name, x, y, color}], painted}` |
+| Presence and stats | `3`, then UTF-8 JSON `{visitors: [{id, name, x, y, color}], painted, changed}` |
 | Connection identity | `4`, then a four-byte connection ID |
 
 ## Laravel Cloud
