@@ -388,16 +388,14 @@
         box-shadow: 0 2px 0 var(--border);
       }
       .navigation {
-        position: absolute;
-        top: 20px;
-        right: 22px;
         display: flex;
+        flex: none;
         align-items: center;
-        gap: 2px;
-        padding: 4px;
+        justify-content: center;
+        gap: 4px;
+        padding: 5px 16px;
         background: var(--panel);
-        border: 1px solid var(--ink);
-        box-shadow: var(--shadow);
+        border-bottom: 1px solid var(--border);
       }
       .navigation button {
         display: flex;
@@ -765,9 +763,6 @@
         header p {
           max-width: 150px;
         }
-        .navigation {
-          right: 16px;
-        }
         .player {
           left: 16px;
           width: 220px;
@@ -847,7 +842,7 @@
           font-size: 11px;
         }
         .player {
-          top: 82px;
+          top: 12px;
           left: 12px;
           width: 236px;
           padding: 8px;
@@ -857,12 +852,8 @@
           display: none;
         }
         .navigation {
-          top: 12px;
-          left: 12px;
-          right: 15px;
           justify-content: space-between;
-          box-shadow: var(--shadow);
-          padding: 3px;
+          padding: 5px 12px;
           gap: 0;
         }
         .navigation button {
@@ -1023,6 +1014,36 @@
         </a>
       </header>
       <main>
+        <nav class="navigation" aria-label="Canvas controls">
+          <button id="draw" aria-label="Pencil" aria-pressed="true" title="Pencil: drag to draw">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m15 5 4 4M4 20l4-1 12-12a2.8 2.8 0 0 0-4-4L4 15z" />
+            </svg>
+          </button>
+          <button
+            id="line"
+            aria-label="Straight line"
+            aria-pressed="false"
+            title="Straight line: drag from start to end"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 19 19 5M3 17h4v4H3zm14-14h4v4h-4z" />
+            </svg>
+          </button>
+          <button id="pan" aria-label="Pan" aria-pressed="false" title="Pan: drag to explore">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3v18M3 12h18M8 7l4-4 4 4M8 17l4 4 4-4M7 8l-4 4 4 4M17 8l4 4-4 4" />
+            </svg>
+          </button>
+          <span class="divider" aria-hidden="true"></span>
+          <button id="out" aria-label="Zoom out" title="Zoom out">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg></button
+          ><span id="zoom">1200%</span
+          ><button id="in" aria-label="Zoom in" title="Zoom in">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14" /></svg>
+          </button>
+          <button id="fit" title="See the whole canvas">Fit</button>
+        </nav>
         <section class="stage" aria-label="Shared canvas">
           <div
             id="viewport"
@@ -1082,36 +1103,6 @@
               <button type="submit" aria-label="Save player name">Save</button>
             </form>
           </section>
-          <nav class="navigation" aria-label="Canvas controls">
-            <button id="draw" aria-label="Pencil" aria-pressed="true" title="Pencil: drag to draw">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="m15 5 4 4M4 20l4-1 12-12a2.8 2.8 0 0 0-4-4L4 15z" />
-              </svg>
-            </button>
-            <button
-              id="line"
-              aria-label="Straight line"
-              aria-pressed="false"
-              title="Straight line: drag from start to end"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M5 19 19 5M3 17h4v4H3zm14-14h4v4h-4z" />
-              </svg>
-            </button>
-            <button id="pan" aria-label="Pan" aria-pressed="false" title="Pan: drag to explore">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 3v18M3 12h18M8 7l4-4 4 4M8 17l4 4 4-4M7 8l-4 4 4 4M17 8l4 4-4 4" />
-              </svg>
-            </button>
-            <span class="divider" aria-hidden="true"></span>
-            <button id="out" aria-label="Zoom out" title="Zoom out">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg></button
-            ><span id="zoom">1200%</span
-            ><button id="in" aria-label="Zoom in" title="Zoom in">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14" /></svg>
-            </button>
-            <button id="fit" title="See the whole canvas">Fit</button>
-          </nav>
           <div class="overview" aria-hidden="true">
             <div class="map">
               <canvas id="minimap" width="500" height="500"></canvas>
@@ -1431,11 +1422,7 @@
       }
       function fit() {
         const narrow = matchMedia("(max-width: 700px)").matches;
-        const top = narrow
-          ? document.querySelector(".navigation").offsetTop +
-            document.querySelector(".navigation").offsetHeight +
-            16
-          : 51;
+        const top = 16;
         const bottom = narrow ? document.querySelector(".canvas-stats").offsetHeight + 28 : 99;
         scale = Math.min((view.clientWidth - 70) / size, (view.clientHeight - top - bottom) / size);
         center({ x: (size - 1) / 2, y: (size - 1) / 2 });
