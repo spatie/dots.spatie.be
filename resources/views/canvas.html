@@ -330,41 +330,17 @@
         white-space: nowrap;
       }
       .player {
-        position: absolute;
-        top: 20px;
-        left: 22px;
-        width: 240px;
-        padding: 12px;
-        background: var(--panel);
-        border: 1px solid var(--ink);
-        box-shadow: var(--shadow);
-      }
-      .player-top {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        padding-bottom: 10px;
-      }
-      .player-art {
-        width: 34px;
-        height: 32px;
-        flex-shrink: 0;
-        image-rendering: pixelated;
-      }
-      .player-top p {
-        margin: 0;
-      }
-      .player-top strong {
-        display: block;
-        font-size: 12px;
+        width: 300px;
+        max-width: 100%;
+        margin-left: 20px;
       }
       #name-form {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
-        gap: 6px;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 8px;
       }
       #name-form label {
-        grid-column: 1 / -1;
         margin: 0;
         font-size: 11px;
       }
@@ -390,6 +366,7 @@
       .navigation {
         display: flex;
         flex: none;
+        flex-wrap: wrap;
         align-items: center;
         justify-content: center;
         gap: 4px;
@@ -727,10 +704,6 @@
         header p {
           max-width: 150px;
         }
-        .player {
-          left: 16px;
-          width: 220px;
-        }
         .navigation button {
           padding: 0 8px;
         }
@@ -806,14 +779,8 @@
           font-size: 11px;
         }
         .player {
-          top: 12px;
-          left: 12px;
-          width: 236px;
-          padding: 8px;
-          box-shadow: var(--shadow);
-        }
-        .player-top {
-          display: none;
+          width: 100%;
+          margin: 4px 0 0;
         }
         .navigation {
           justify-content: space-between;
@@ -988,6 +955,23 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14" /></svg>
           </button>
           <button id="fit" title="See the whole canvas">Fit</button>
+          <section class="player" aria-label="Your player" hidden>
+            <form id="name-form">
+              <label for="name">Your name</label
+              ><input
+                id="name"
+                type="text"
+                maxlength="24"
+                value=""
+                placeholder="Choose a name"
+                autocomplete="off"
+                spellcheck="false"
+                data-1p-ignore
+                data-lpignore="true"
+              />
+              <button type="submit" aria-label="Save player name">Save</button>
+            </form>
+          </section>
         </nav>
         <section class="stage" aria-label="Shared canvas">
           <div
@@ -1010,44 +994,6 @@
             </div>
             <div id="cursors" aria-hidden="true"></div>
           </div>
-          <section class="player" aria-label="Your player" hidden>
-            <div class="player-top">
-              <svg
-                class="player-art"
-                viewBox="0 0 60 56"
-                aria-hidden="true"
-                shape-rendering="crispEdges"
-              >
-                <path fill="#28352d" d="m30 25 28 14v3L30 56 2 42v-3z" />
-                <path fill="#b4cc92" d="m30 24 28 14-28 14L2 38z" />
-                <path fill="#78975d" d="m2 38 28 14v3L2 41z" />
-                <path fill="#d4dfaf" d="m30 52 28-14v3L30 55z" />
-                <path fill="#28352d" d="M20 10h16v4h4v17h-4v8h-6v-6h-4v6h-6v-8h-4V14h4z" />
-                <path fill="#ed805b" d="M20 14h16v13H20z" />
-                <path fill="#f6e65c" d="M20 10h16v4H20zm-4 4h24v4H16z" />
-                <path fill="#28352d" d="M23 20h3v3h-3zm8 0h3v3h-3z" />
-                <path fill="#f6e65c" d="M20 27h16v5H20z" />
-                <path fill="#fffef3" d="m45 22 6-3 6 3v6l-6 3-6-3z" />
-                <path fill="#e50000" d="m45 22 6 3v6l-6-3z" />
-              </svg>
-              <p><strong>Your player</strong></p>
-            </div>
-            <form id="name-form">
-              <label for="name">Name shown with your cursor</label
-              ><input
-                id="name"
-                type="text"
-                maxlength="24"
-                value=""
-                placeholder="Choose a name"
-                autocomplete="off"
-                spellcheck="false"
-                data-1p-ignore
-                data-lpignore="true"
-              />
-              <button type="submit" aria-label="Save player name">Save</button>
-            </form>
-          </section>
           <div class="canvas-stats">
             <span
               title="Actual color changes since this counter was introduced. Repainting the same color doesn’t count."
