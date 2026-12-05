@@ -33,6 +33,43 @@ fn moderation_app() -> Application {
 }
 
 #[laravel::test(app = moderation_app)]
+async fn private_sender_images_survive_other_players_evicting_recent_batches(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let canvas = app.resolve::<Canvas>().await;
+    let history = app.resolve::<CanvasHistory>().await;
+    let moderation = app.resolve::<Moderation>().await;
+    moderation
+        .record(1, "192.0.2.1".parse()?, "First".into(), &[3, 2, 0, 18, 171, 239], true)
+        .await;
+    for _ in 0..129 {
+        moderation
+            .record(2, "192.0.2.2".parse()?, "Busy".into(), &[7, 0, 0, 22, 33, 44], true)
+            .await;
+    }
+    moderation.refresh(&canvas, &history).await?;
+    let recent: serde_json::Value = storage::json("moderation/activity.json").await?;
+    assert!(
+        recent["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|event| event["ip"] == "192.0.2.2")
+    );
+    let bytes = storage::get("moderation/evidence/192.0.2.1.png").await?;
+    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes)).read_info()?;
+    assert_eq!(reader.info().color_type, png::ColorType::Rgba);
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    reader.next_frame(&mut pixels)?;
+    assert_eq!(&pixels[515 * 4..516 * 4], &[18, 171, 239, 255]);
+    assert_eq!(&pixels[7 * 4..8 * 4], &[0, 0, 0, 0]);
+    app.command("canvas:moderate evidence").await.assert_successful();
+    app.command("canvas:moderate evidence 192.0.2.1")
+        .await
+        .assert_successful();
+    Ok(())
+}
+
+#[laravel::test(app = moderation_app)]
 async fn archive_removal_preserves_unselected_captures_and_survives_restart(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
     let canvas = app.resolve::<Canvas>().await;
