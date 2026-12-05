@@ -423,42 +423,6 @@
         font-size: 10px;
         font-variant-numeric: tabular-nums;
       }
-      .overview {
-        position: absolute;
-        left: 22px;
-        bottom: 20px;
-        width: 114px;
-        padding: 5px;
-        background: var(--panel);
-        border: 1px solid var(--ink);
-        box-shadow: var(--shadow);
-        pointer-events: none;
-      }
-      .map {
-        width: 100px;
-        height: 100px;
-        position: relative;
-        overflow: hidden;
-        background: white;
-        border: 1px solid var(--border);
-      }
-      #minimap {
-        width: 100%;
-        height: 100%;
-        image-rendering: pixelated;
-        display: block;
-      }
-      #map-window {
-        position: absolute;
-        border: 1px solid var(--ink);
-        background: #28352d12;
-      }
-      .overview span {
-        display: block;
-        text-align: center;
-        font-size: 10px;
-        padding-top: 4px;
-      }
       .canvas-stats {
         position: absolute;
         bottom: 20px;
@@ -866,20 +830,6 @@
         #fit {
           font-size: 10px;
         }
-        .overview {
-          left: 12px;
-          bottom: 12px;
-          width: 72px;
-          padding: 3px;
-          box-shadow: var(--shadow);
-        }
-        .map {
-          width: 62px;
-          height: 62px;
-        }
-        .overview span {
-          font-size: 9px;
-        }
         .canvas-stats {
           right: 12px;
           bottom: 12px;
@@ -935,11 +885,6 @@
           gap: 5px;
         }
         .navigation .divider {
-          display: none;
-        }
-      }
-      @media (max-width: 700px) and (max-height: 700px) {
-        .overview {
           display: none;
         }
       }
@@ -1103,13 +1048,6 @@
               <button type="submit" aria-label="Save player name">Save</button>
             </form>
           </section>
-          <div class="overview" aria-hidden="true">
-            <div class="map">
-              <canvas id="minimap" width="500" height="500"></canvas>
-              <div id="map-window"></div>
-            </div>
-            <span id="dimensions">1,000 × 1,000</span>
-          </div>
           <div class="canvas-stats">
             <span
               title="Actual color changes since this counter was introduced. Repainting the same color doesn’t count."
@@ -1228,7 +1166,6 @@
       const view = $("viewport"),
         canvas = $("canvas"),
         context = canvas.getContext("2d"),
-        minimap = $("minimap").getContext("2d"),
         preview = $("preview").getContext("2d");
       const names = [
         "White",
@@ -1262,10 +1199,9 @@
       const size = config.size,
         pixels = new Uint32Array(size * size),
         image = context.createImageData(size, size);
-      for (const id of ["canvas", "preview", "minimap"]) {
+      for (const id of ["canvas", "preview"]) {
         $(id).width = $(id).height = size;
       }
-      $("dimensions").textContent = `${size.toLocaleString()} × ${size.toLocaleString()}`;
       const colors = config.palette.map((hex) => parseInt(hex.slice(1), 16));
       const cssColor = (color) => `#${color.toString(16).padStart(6, "0")}`;
       let selected = colors[5],
@@ -1367,7 +1303,6 @@
           image.data[offset + 3] = 255;
         });
         context.putImageData(image, 0, 0);
-        minimap.drawImage(canvas, 0, 0);
       }
       function world(point) {
         return { x: (point.x - offsetX) / scale, y: (point.y - offsetY) / scale };
@@ -1400,18 +1335,6 @@
         document.querySelector(".player").hidden =
           size * scale <= Math.min(view.clientWidth, view.clientHeight);
         $("zoom").textContent = `${Math.round(scale * 100)}%`;
-        const start = world({ x: 0, y: 0 }),
-          end = world({ x: view.clientWidth, y: view.clientHeight });
-        const left = Math.max(0, start.x),
-          top = Math.max(0, start.y),
-          right = Math.min(size, end.x),
-          bottom = Math.min(size, end.y);
-        Object.assign($("map-window").style, {
-          left: `${(left / size) * 100}%`,
-          top: `${(top / size) * 100}%`,
-          width: `${(Math.max(0, right - left) / size) * 100}%`,
-          height: `${(Math.max(0, bottom - top) / size) * 100}%`,
-        });
         cursor();
         drawVisitors();
       }
@@ -1544,7 +1467,6 @@
             if (!pendingAcks) sentAt = performance.now();
             pendingAcks++;
           }
-          minimap.drawImage(canvas, 0, 0);
           status();
         }
         if (presenceDirty) {
@@ -1594,7 +1516,6 @@
               context.fillStyle = cssColor(pixels[index]);
               context.fillRect(index % size, Math.floor(index / size), 1, 1);
             }
-            minimap.drawImage(canvas, 0, 0);
           } else if (bytes[0] === 2) {
             pendingAcks = Math.max(0, pendingAcks - 1);
             sentAt = performance.now();

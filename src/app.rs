@@ -4,7 +4,11 @@ use laravel::prelude::*;
 
 use crate::{
     routes,
-    services::{canvas::Canvas, canvas_history::CanvasHistory},
+    services::{
+        canvas::Canvas,
+        canvas_history::CanvasHistory,
+        moderation::{self, Moderation},
+    },
 };
 
 pub fn configure() -> ApplicationBuilder {
@@ -15,6 +19,7 @@ pub fn configure() -> ApplicationBuilder {
         .with_services(|app| {
             app.singleton(async |_| Canvas::load().await);
             app.singleton(async |_| CanvasHistory::load().await);
+            app.singleton(async |_| Moderation::load().await);
         })
         .booted(async |app| {
             app.resolve::<Canvas>().await?;
@@ -23,7 +28,21 @@ pub fn configure() -> ApplicationBuilder {
         .with_routing(|routing, _| {
             routing.web(routes::web::routes).health("/up");
         })
+        .with_commands(|commands, _| {
+            commands.add::<moderation::moderate>();
+        })
         .with_ticks(|ticks, _| {
+            ticks
+                .every(
+                    5.seconds(),
+                    async |moderation: Inject<Moderation>, canvas: Inject<Canvas>, history: Inject<CanvasHistory>| {
+                        moderation.refresh(&canvas, &history).await
+                    },
+                )
+                .name("canvas-moderation")
+                .when(|host| host.is_server())
+                .immediately()
+                .run_on_shutdown();
             ticks
                 .every(50.milliseconds(), async |canvas: Inject<Canvas>| {
                     canvas.flush().await;

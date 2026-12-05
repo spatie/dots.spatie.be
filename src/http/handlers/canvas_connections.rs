@@ -4,9 +4,15 @@ use axum::response::{IntoResponse, Response};
 use laravel::prelude::*;
 
 use crate::http::canvas_socket;
-use crate::services::canvas::Canvas;
+use crate::services::{canvas::Canvas, moderation::Moderation};
 
-pub async fn show(upgrade: WebSocketUpgrade, headers: HeaderMap, canvas: Inject<Canvas>) -> Response {
+pub async fn show(
+    upgrade: WebSocketUpgrade,
+    headers: HeaderMap,
+    canvas: Inject<Canvas>,
+    moderation: Inject<Moderation>,
+    request: laravel::http::Request,
+) -> Response {
     let origin_host = headers
         .get(header::ORIGIN)
         .and_then(|origin| origin.to_str().ok())
@@ -16,11 +22,15 @@ pub async fn show(upgrade: WebSocketUpgrade, headers: HeaderMap, canvas: Inject<
     if origin_host.as_deref() != host || host.is_none() {
         return StatusCode::FORBIDDEN.into_response();
     }
+    let ip = request.ip();
+    if moderation.banned(ip).await {
+        return StatusCode::FORBIDDEN.into_response();
+    }
 
     upgrade
         .max_message_size(6144)
         .max_frame_size(6144)
         .on_upgrade(move |socket| async move {
-            canvas_socket::serve(socket, &canvas).await;
+            canvas_socket::serve(socket, &canvas, &moderation, ip).await;
         })
 }

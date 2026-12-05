@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use laravel::{
     storage, task,
     time::{Dates, ToSpan},
@@ -51,6 +53,37 @@ impl CanvasHistory {
                 captured_changed,
             }),
         })
+    }
+
+    pub async fn capture_times(&self) -> Vec<i64> {
+        self.state.lock().await.captures.clone()
+    }
+
+    pub async fn remove(&self, removed: &BTreeSet<i64>) -> laravel::Result<()> {
+        let mut state = self.state.lock().await;
+        if !state.captures.iter().any(|at| removed.contains(at)) {
+            return Ok(());
+        }
+        for at in state.captures.iter().filter(|at| removed.contains(at)) {
+            match storage::delete(&format!("history/{at}.png")).await {
+                Ok(()) => {}
+                Err(error) if error.is::<storage::NotFound>() => {}
+                Err(error) => return Err(error),
+            }
+        }
+        let saved: Vec<_> = state
+            .captures
+            .iter()
+            .copied()
+            .filter(|at| !removed.contains(at))
+            .collect();
+        storage::put(
+            INDEX,
+            serde_json::to_vec(&json!({"captures": saved, "captured_changed": state.captured_changed}))?,
+        )
+        .await?;
+        state.captures = saved;
+        Ok(())
     }
 
     pub async fn capture(&self, canvas: &Canvas) -> laravel::Result<()> {
