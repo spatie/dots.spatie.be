@@ -57,8 +57,22 @@ The private EU bucket `dots-canvas` is attached as the default `canvas` disk. Cl
 
 DNS at DigitalOcean is an A record for `dots.spatie.be` pointing to Cloud's assigned `103.133.1.1`.
 
+### Private moderation
+
+Run `/var/www/bin/dots canvas:moderate <action>` through a private Cloud command. There is no public moderation endpoint and no WebSocket protocol change. The server reads controls from `moderation/settings.json` on the private default disk every five seconds.
+
+- `status` shows controls; `pause` and `resume` stop and restore drawing.
+- `clear` replaces the live board with white, broadcasts a fresh snapshot, and persists it. A saved receipt prevents replaying the clear after a restart.
+- `ban <ip>` and `unban <ip>` manage server-resolved IP bans. Bans reject new connections and disconnect existing ones within five seconds. Cloud's trusted proxy handling supplies the IP; never use a player name as proof of identity.
+- `activity` prints the last persisted 128 pixel batches, including exact pixel bytes, connection ID, server-resolved IP, time, unverified name, and whether the batch was accepted. The server saves this bounded private buffer every five seconds when dirty. Connection and batch counts are also logged privately. This records new activity, not historical attribution; heavy traffic can evict evidence quickly.
+- `evidence` lists private per-IP drawing layers; `evidence <ip>` exports that sender's PNG as JSON `png_hex`. Untouched pixels are transparent, so the image shows only that IP's accepted submissions. Layers accumulate the last submitted color per pixel during the current server process, even after another player overwrites the board or evicts the recent batch log. Names remain unverified and people sharing an IP share a layer. Clearing the live board does not destroy evidence. After a restart, stored images remain available until replaced, but new live layers start empty.
+- Evidence has hard limits: eight most-recently-active in-memory layers use at most 32 MB of raw pixels. The tick copies and encodes one 4 MB layer at a time outside the drawing lock. Only sixteen saved IP images are retained. The 128-batch log stores at most 786,432 raw pixel bytes, rather than a JSON value for every byte. Very busy traffic from more than eight IPs can evict a layer before it is saved; this is bounded evidence collection, not a complete audit log.
+- `delete-captures <from> <to>` selects existing captures between inclusive UTC Unix timestamps. The server deletes those PNGs and updates the archive index, leaving other captures unchanged. Purge their `/history/images/` edge cache entries after removal. Already downloaded browser copies cannot be recalled.
+
+Run control commands sequentially. These storage-backed controls share the canvas's single-process constraint. Do not publish the activity file or IP addresses.
+
 ### POC limits
 
-Snapshots are not a write-ahead log. A crash can lose changes since the last successful snapshot, normally up to five seconds. Rolling deployment overlap can also lose the last unsnapshotted edits; avoid drawing during deploys. Presence resets with the process. Drawing is deliberately unrestricted, with no accounts or moderation. This is intended for a small experiment, not hostile traffic or r/place-scale concurrency.
+Snapshots are not a write-ahead log. A crash can lose changes since the last successful snapshot, normally up to five seconds. Rolling deployment overlap can also lose the last unsnapshotted edits; avoid drawing during deploys. Presence resets with the process. There are no accounts, automatic content detection, or rate limits. IP bans can affect people sharing an address and do not prevent reconnecting from another IP. This is intended for a small experiment, not r/place-scale concurrency.
 
 Cloud's HTTP upgrade and binary frames were tested on the deployed app. A connection without traffic closed after roughly 20 seconds. Two app connections stayed open for 310 seconds with 63 native server Pings each and no application traffic. Browser clients synchronized pixels in both directions, and a fresh browser load after a successful redeploy restored saved pixels from object storage. No managed broadcasting service is used.
