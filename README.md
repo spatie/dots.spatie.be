@@ -31,7 +31,7 @@ cargo clippy --all-targets --all-features --locked -- -D warnings
 - A five-second server Ping keeps Cloud's proxy from closing idle connections. The browser responds with Pong automatically.
 - Dirty canvases are snapshotted every five seconds and on graceful shutdown. Boot loads the snapshot and refuses corrupt data or storage errors instead of silently starting over.
 - `/history` displays PNG captures, newest first, with 100 captures per page. New captures use RGB PNGs to preserve custom colors; existing images are unchanged. Captures run every 10 minutes. A server tick checks every minute and saves at most one capture per clock-aligned interval. Intervals with no pixel color changes since the last saved capture are skipped; presence updates and repainting the same color do not count. The index saves the captured change counter together with the timestamps, so unchanged canvases are also skipped after restarts. Existing array-only indexes still load and get one baseline capture in the first eligible interval to establish the counter. Images and their index are kept in `history/` on the existing default storage disk; captures older than six calendar months are hidden and deleted by the tick, even when no new image is needed. Missed intervals are not backfilled. The homepage countdown uses the server clock and advances after a successful capture or an unchanged interval check; failed writes are retried. No separate scheduler, database, or browser process is needed.
-- The page is plain HTML/CSS/JavaScript compiled into the Rust binary. It has a flat 8-bit style, a minimap, pencil/line/pan tools, Space-drag panning, and scroll/pinch zoom. Drawing works at every zoom, including the full-canvas overview. Arrow keys move a keyboard target; Enter paints it.
+- The page is plain HTML/CSS/JavaScript compiled into the Rust binary. It has a flat 8-bit style, pencil/line/pan tools, Space-drag panning, and scroll/pinch zoom. Drawing works at every zoom, including the full-canvas overview. Arrow keys move a keyboard target; Enter paints it.
 
 ### Binary protocol
 
@@ -57,8 +57,20 @@ The private EU bucket `dots-canvas` is attached as the default `canvas` disk. Cl
 
 DNS at DigitalOcean is an A record for `dots.spatie.be` pointing to Cloud's assigned `103.133.1.1`.
 
+### Private moderation
+
+Run `/var/www/bin/dots canvas:moderate <action>` through a private Cloud command. There is no public moderation endpoint and no WebSocket protocol change. The server reads controls from `moderation/settings.json` on the private default disk every five seconds.
+
+- `status` shows controls; `pause` and `resume` stop and restore drawing.
+- `clear` replaces the live board with white, broadcasts a fresh snapshot, and persists it. A saved receipt prevents replaying the clear after a restart.
+- `ban <ip>` and `unban <ip>` manage server-resolved IP bans. Bans reject new connections and disconnect existing ones within five seconds. Cloud's trusted proxy handling supplies the IP; never use a player name as proof of identity.
+- `activity` prints the last persisted 128 pixel batches, including exact pixel bytes, connection ID, server-resolved IP, time, unverified name, and whether the batch was accepted. The server saves this bounded private buffer every five seconds when dirty. Connection and batch counts are also logged privately. This records new activity, not historical attribution; heavy traffic can evict evidence quickly.
+- `delete-captures <from> <to>` selects existing captures between inclusive UTC Unix timestamps. The server deletes those PNGs and updates the archive index, leaving other captures unchanged. Purge their `/history/images/` edge cache entries after removal. Already downloaded browser copies cannot be recalled.
+
+Run control commands sequentially. These storage-backed controls share the canvas's single-process constraint. Do not publish the activity file or IP addresses.
+
 ### POC limits
 
-Snapshots are not a write-ahead log. A crash can lose changes since the last successful snapshot, normally up to five seconds. Rolling deployment overlap can also lose the last unsnapshotted edits; avoid drawing during deploys. Presence resets with the process. Drawing is deliberately unrestricted, with no accounts or moderation. This is intended for a small experiment, not hostile traffic or r/place-scale concurrency.
+Snapshots are not a write-ahead log. A crash can lose changes since the last successful snapshot, normally up to five seconds. Rolling deployment overlap can also lose the last unsnapshotted edits; avoid drawing during deploys. Presence resets with the process. There are no accounts, automatic content detection, or rate limits. IP bans can affect people sharing an address and do not prevent reconnecting from another IP. This is intended for a small experiment, not r/place-scale concurrency.
 
 Cloud's HTTP upgrade and binary frames were tested on the deployed app. A connection without traffic closed after roughly 20 seconds. Two app connections stayed open for 310 seconds with 63 native server Pings each and no application traffic. Browser clients synchronized pixels in both directions, and a fresh browser load after a successful redeploy restored saved pixels from object storage. No managed broadcasting service is used.

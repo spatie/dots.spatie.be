@@ -1,20 +1,33 @@
-use std::time::{Duration, Instant};
+use std::{
+    net::IpAddr,
+    time::{Duration, Instant},
+};
 
 use axum::Error;
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
 use tokio::sync::broadcast;
 
-use crate::services::canvas::{Canvas, SIZE};
+use crate::services::{
+    canvas::{Canvas, SIZE},
+    moderation::Moderation,
+};
 
-pub async fn serve(socket: WebSocket, canvas: &Canvas) {
+pub async fn serve(socket: WebSocket, canvas: &Canvas, moderation: &Moderation, ip: IpAddr) {
     let visitor = canvas.join().await;
-    if let Err(error) = run(socket, canvas, visitor).await {
+    tracing::info!(visitor, %ip, "Canvas connection joined");
+    if let Err(error) = run(socket, canvas, visitor, moderation, ip).await {
         tracing::debug!(visitor, %error, "Canvas connection ended");
     }
     canvas.leave(visitor).await;
 }
 
-async fn run(mut socket: WebSocket, canvas: &Canvas, visitor: u32) -> Result<(), Error> {
+async fn run(
+    mut socket: WebSocket,
+    canvas: &Canvas,
+    visitor: u32,
+    moderation: &Moderation,
+    ip: IpAddr,
+) -> Result<(), Error> {
     let (snapshot, mut changes) = canvas.subscribe().await;
     send(&mut socket, Message::Binary(snapshot)).await?;
 
@@ -31,7 +44,7 @@ async fn run(mut socket: WebSocket, canvas: &Canvas, visitor: u32) -> Result<(),
     loop {
         tokio::select! {
             _ = heartbeat.tick() => {
-                if last_pong.elapsed() > Duration::from_secs(20) { break; }
+                if last_pong.elapsed() > Duration::from_secs(20) || moderation.banned(ip).await { break; }
                 send(&mut socket, Message::Ping(Vec::new().into())).await?;
             }
             _ = presence_updates.tick() => {
@@ -54,7 +67,14 @@ async fn run(mut socket: WebSocket, canvas: &Canvas, visitor: u32) -> Result<(),
             message = socket.recv() => {
                 match message {
                     Some(Ok(Message::Binary(data))) => {
+                        let blocked = moderation.banned(ip).await || moderation.paused().await;
+                        if blocked {
+                            moderation.record(visitor, ip, canvas.visitor_name(visitor).await, &data, false).await;
+                            send(&mut socket, Message::Close(None)).await?;
+                            break;
+                        }
                         if canvas.place(&data).await.is_err() { break; }
+                        moderation.record(visitor, ip, canvas.visitor_name(visitor).await, &data, true).await;
                         send(&mut socket, Message::Binary(vec![2].into())).await?;
                     }
                     Some(Ok(Message::Text(data))) => {

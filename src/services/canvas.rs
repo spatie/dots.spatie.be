@@ -101,6 +101,37 @@ impl Canvas {
         self.state.lock().await.pixels.clone()
     }
 
+    pub async fn visitor_name(&self, id: u32) -> String {
+        self.state
+            .lock()
+            .await
+            .visitors
+            .get(&id)
+            .map(|visitor| visitor.name.clone())
+            .unwrap_or_default()
+    }
+
+    pub async fn clear(&self) -> laravel::Result<()> {
+        {
+            let mut state = self.state.lock().await;
+            let changed = state
+                .pixels
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .filter(|pixel| **pixel != [255, 255, 255])
+                .count();
+            state.pixels.fill(255);
+            state.pending.clear();
+            state.changed += changed as u64;
+            state.presence_dirty = true;
+            let mut snapshot = vec![0];
+            snapshot.extend_from_slice(&state.pixels);
+            let _ = self.changes.send(snapshot.into());
+        }
+        self.snapshot().await
+    }
+
     pub async fn pixels_if_changed(&self, changed: Option<u64>) -> Option<(Vec<u8>, u64)> {
         let state = self.state.lock().await;
         if Some(state.changed) == changed {
