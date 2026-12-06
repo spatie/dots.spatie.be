@@ -22,8 +22,8 @@ jobs:
         steps:
             - uses: actions/checkout@v7
 
-            - name: Test brush physics
-              run: node --test tests/brush-motion.test.mjs
+            - name: Test brushes
+              run: node --test tests/brush-*.test.mjs
 
             - uses: dtolnay/rust-toolchain@stable
               with:

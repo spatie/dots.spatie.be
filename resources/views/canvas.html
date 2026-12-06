@@ -804,7 +804,7 @@
           gap: 0;
         }
         .tool-panel {
-          height: 156px;
+          height: 196px;
           overflow: auto;
           overscroll-behavior: contain;
           padding: 4px;
@@ -816,12 +816,19 @@
           display: none;
         }
         .brushes {
-          grid-template-columns: repeat(6, minmax(0, 1fr));
+          grid-template-columns: repeat(4, minmax(0, 1fr));
           gap: 4px;
         }
         .brushes button {
-          min-height: 64px;
+          min-height: 44px;
+          flex-direction: row;
+          gap: 3px;
           font-size: 9px;
+        }
+        .brushes button svg {
+          width: 14px;
+          height: 14px;
+          flex-shrink: 0;
         }
         #tool-help {
           min-height: 18px;
@@ -1027,13 +1034,17 @@
                   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="16" cy="7" r="4" /><path d="M3 20c0-9 7-14 10-2m-1 3h9" /></svg>
                   <span>Ball</span>
                 </button>
-                <button id="ink" aria-label="Falling ink" aria-pressed="false" aria-describedby="tool-help">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11ZM3 4v6m18 3v6" /></svg>
-                  <span>Falling ink</span>
+                <button id="rainbow" aria-label="Rainbow" aria-pressed="false" aria-describedby="tool-help">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20v-7a9 9 0 0 1 18 0v7M7 20v-7a5 5 0 0 1 10 0v7M11 20v-7a1 1 0 0 1 2 0v7" /></svg>
+                  <span>Rainbow</span>
                 </button>
-                <button id="wind" aria-label="Wind" aria-pressed="false" aria-describedby="tool-help">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h12a3 3 0 1 0-3-3M3 12h16a3 3 0 1 1-3 3M3 16h6a3 3 0 1 1-3 3" /></svg>
-                  <span>Wind</span>
+                <button id="mirror" aria-label="Mirror" aria-pressed="false" aria-describedby="tool-help">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M8 6 3 12l5 6ZM16 6l5 6-5 6Z" /></svg>
+                  <span>Mirror</span>
+                </button>
+                <button id="radial" aria-label="Radial symmetry" aria-pressed="false" aria-describedby="tool-help">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M2 12h20M5 5l14 14M5 19 19 5" /><circle cx="12" cy="12" r="4" /></svg>
+                  <span>Radial</span>
                 </button>
               </div>
               <p id="tool-help">Drag on the board to draw freely.</p>
@@ -1107,8 +1118,13 @@
             or pinch to zoom. You can draw at every zoom level.
           </p>
           <p>
-            Try Ball, Falling ink, or Wind: drag to aim and release to leave a moving trail.
-            Each effect stops within eight seconds. Stop motion ends your effects, not other
+            Rainbow cycles through colors as you draw. Mirror reflects your stroke left to right.
+            Radial repeats it in eight directions around the center. These brushes add pixels;
+            they do not move or transform existing drawings.
+          </p>
+          <p>
+            Try Ball: drag to aim and release to leave a bouncing trail.
+            Each ball stops within eight seconds. Stop motion ends your effects, not other
             players’ effects, and leaves the painted pixels in place.
           </p>
           <p>
@@ -1150,6 +1166,7 @@
     <noscript>This canvas needs JavaScript to connect and draw.</noscript>
     <script type="module">
       import { BrushMotion } from "/brush-motion.mjs";
+      import { patternPoints, rainbowColor } from "/brush-patterns.mjs";
 
       const $ = (id) => document.getElementById(id);
       $("about-open").onclick = () => $("about").showModal();
@@ -1190,7 +1207,7 @@
         pixels = new Uint32Array(size * size),
         image = context.createImageData(size, size);
       const motion = new BrushMotion(size);
-      const physicsTools = ["ball", "ink", "wind"];
+      const patternTools = ["rainbow", "mirror", "radial"];
       for (const id of ["canvas", "preview"]) {
         $(id).width = $(id).height = size;
       }
@@ -1209,6 +1226,8 @@
         self = 0;
       let hover = null,
         stroke = null,
+        rainbowDistance = 0,
+        rainbowLast = null,
         space = false,
         pinch = null,
         fitted = false,
@@ -1398,6 +1417,26 @@
             plot({ x, y });
         if (plot === paint) target = p;
       }
+      function patternStamp(point) {
+        if (!patternTools.includes(tool)) return stamp(point);
+        if (!ready || !valid(point)) return;
+        const copies = tool === "radial" ? 8 : tool === "mirror" ? 2 : 1;
+        const budget = strokeWidth * strokeWidth * copies;
+        if (outgoing.size + budget > 8192) flush();
+        if (outgoing.size + budget > 8192) {
+          feedback("Connection is slow. Wait for your stroke to finish sending.");
+          return;
+        }
+        if (rainbowLast) rainbowDistance += Math.hypot(point.x - rainbowLast.x, point.y - rainbowLast.y);
+        rainbowLast = point;
+        const color = tool === "rainbow" ? rainbowColor(rainbowDistance) : selected;
+        stamp(point, (pixel) => {
+          for (const transformed of patternPoints(tool, pixel, size)) {
+            paint(transformed, color);
+          }
+        });
+        target = point;
+      }
       function line(a, b, plot) {
         let x = a.x,
           y = a.y;
@@ -1473,7 +1512,7 @@
       }
       function launch(start, end) {
         if (!ready) return;
-        const launched = motion.launch(tool, start, end, selected, strokeWidth, performance.now());
+        const launched = motion.launch(start, end, selected, strokeWidth, performance.now());
         feedback(launched ? "" : "12 effects are moving. Stop motion or wait for one to finish.");
         motionStatus();
       }
@@ -1582,6 +1621,8 @@
         }
         const point = pixel(p),
           pan = tool === "pan" || space || event.button === 1 || event.altKey;
+        rainbowDistance = 0;
+        rainbowLast = null;
         stroke = {
           id: event.pointerId,
           start: point,
@@ -1618,12 +1659,13 @@
             fitted = false;
             transform();
             view.dataset.dragging = "true";
-          } else if (tool === "draw" && valid(p) && valid(stroke.last)) line(stroke.last, p, stamp);
+          } else if ((tool === "draw" || patternTools.includes(tool)) && valid(p) && valid(stroke.last))
+            line(stroke.last, p, patternStamp);
           else if (tool === "line" && valid(p) && valid(stroke.start)) {
             preview.clearRect(0, 0, size, size);
             preview.fillStyle = cssColor(selected);
             line(stroke.start, p, (q) => stamp(q, (r) => preview.fillRect(r.x, r.y, 1, 1)));
-          } else if (physicsTools.includes(tool) && valid(p) && valid(stroke.start)) {
+          } else if (tool === "ball" && valid(p) && valid(stroke.start)) {
             preview.clearRect(0, 0, size, size);
             preview.strokeStyle = cssColor(selected);
             preview.lineWidth = 2 / scale;
@@ -1645,9 +1687,9 @@
           const p = pixel(position(event));
           if (!stroke.pan && tool === "line" && valid(p) && valid(stroke.start))
             line(stroke.start, p, stamp);
-          else if (!stroke.pan && tool === "draw" && valid(p) && valid(stroke.last))
-            line(stroke.last, p, stamp);
-          if (!stroke.pan && physicsTools.includes(tool) && valid(p) && valid(stroke.start)) {
+          else if (!stroke.pan && (tool === "draw" || patternTools.includes(tool)) && valid(p) && valid(stroke.last))
+            line(stroke.last, p, patternStamp);
+          if (!stroke.pan && tool === "ball" && valid(p) && valid(stroke.start)) {
             launch(stroke.start, p);
           } else if (!stroke.pan && ready) {
             feedback("");
@@ -1702,9 +1744,9 @@
           else center(target);
         } else if (event.key === "Enter") {
           event.preventDefault();
-          if (physicsTools.includes(tool)) launch(target, target);
+          if (tool === "ball") launch(target, target);
           else {
-            stamp(target);
+            patternStamp(target);
             feedback(`Painted ${target.x}, ${target.y}.`);
           }
           flush();
@@ -1740,8 +1782,9 @@
         line: "Drag from the start of your line to the end.",
         pan: "Drag to explore. Fit board shows everything again.",
         ball: "Drag to aim, release to bounce. Slows to a stop.",
-        ink: "Drag to aim, release to drop a trail of ink.",
-        wind: "Drag to aim, release to drift on a gust of wind.",
+        rainbow: "Draw a trail that cycles through the rainbow.",
+        mirror: "Draw on either side to paint its mirror image too.",
+        radial: "Draw once, repeat in eight directions around the center.",
       };
       Object.keys(toolHelp).forEach(
         (id) =>
@@ -1749,6 +1792,8 @@
             tool = id;
             view.dataset.tool = id;
             stroke = null;
+            rainbowDistance = 0;
+            rainbowLast = null;
             preview.clearRect(0, 0, size, size);
             Object.keys(toolHelp).forEach((name) =>
               $(name).setAttribute("aria-pressed", String(name === id)),
