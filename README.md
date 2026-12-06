@@ -16,12 +16,12 @@ Open the address printed by the server. Local snapshots live in `storage/app/pri
 
 ```sh
 cargo test
-node --test tests/brush-motion.test.mjs
+node --test tests/brush-*.test.mjs
 cargo fmt --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
 ```
 
-The brush physics tests need Node.js 18+ and no npm packages.
+The brush tests need Node.js 18+ and no npm packages.
 
 ## How it works
 
@@ -35,7 +35,8 @@ The brush physics tests need Node.js 18+ and no npm packages.
 - Dirty canvases are snapshotted every five seconds and on graceful shutdown. Boot loads the snapshot and refuses corrupt data or storage errors instead of silently starting over.
 - `/history` displays PNG captures, newest first, with 100 captures per page. New captures use RGB PNGs to preserve custom colors; existing images are unchanged. Captures run every 10 minutes. A server tick checks every minute and saves at most one capture per clock-aligned interval. Intervals with no pixel color changes since the last saved capture are skipped; presence updates and repainting the same color do not count. The index saves the captured change counter together with the timestamps, so unchanged canvases are also skipped after restarts. Existing array-only indexes still load and get one baseline capture in the first eligible interval to establish the counter. Images and their index are kept in `history/` on the existing default storage disk; captures older than six calendar months are hidden and deleted by the tick, even when no new image is needed. Missed intervals are not backfilled. The homepage countdown uses the server clock and advances after a successful capture or an unchanged interval check; failed writes are retried. No separate scheduler, database, or browser process is needed.
 - The page is plain HTML/CSS/JavaScript, with no frontend build. The HTML is compiled into the Rust binary; the brush simulation is served from `public/brush-motion.mjs`. Tools sit beside the board on desktop and in a tabbed bottom tray on small screens, never over the artwork. Fit board shows the entire canvas. Pencil/line/pan, Space-drag panning, scroll/pinch zoom, and 1–20 px strokes work at every zoom. Arrow keys move a keyboard target; Enter paints or launches the selected brush.
-- Ball, Falling ink, and Wind are client-side physics brushes: drag to aim and release to launch. Trails use the existing RGB pixel protocol, so other clients need no new message types. Balls lose energy on bounces and stop at rest or after eight seconds; ink and wind stop at an edge or after four seconds. Each tab holds at most twelve effects and stores no trail history. Stop motion or Escape ends local effects without erasing pixels. Hidden tabs, disconnects, and network backpressure cancel motion; physics contributes at most 8,192 queued pixels at a time.
+- Ball is a client-side physics brush: drag to aim and release to launch. Balls lose energy on bounces and stop at rest or after eight seconds. Each tab holds at most twelve balls and stores no trail history. Stop motion or Escape ends local effects without erasing pixels. Hidden tabs, disconnects, and network backpressure cancel motion; physics contributes at most 8,192 queued pixels at a time.
+- Rainbow changes color along your stroke. Mirror reflects each painted pixel left to right; Radial repeats it with eight-way symmetry around the board center. Mirror and Radial use the selected color. These brushes add pixels rather than transforming existing artwork, work with the keyboard and 1–20 px widths, and queue at most 8,192 pixels. All brushes use the existing RGB pixel protocol, so other clients need no new message types.
 
 ### Binary protocol
 

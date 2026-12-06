@@ -4,7 +4,7 @@ export class BrushMotion {
         this.particles = [];
     }
 
-    launch(kind, start, end, color, width, now) {
+    launch(start, end, color, width, now) {
         if (this.particles.length >= 12) {
             return false;
         }
@@ -18,20 +18,11 @@ export class BrushMotion {
             vy *= 600 / speed;
         }
 
-        if (kind === 'ink') {
-            vx *= 0.2;
-            vy = Math.max(30, vy * 0.2);
-        }
-
-        if (kind === 'wind' && speed === 0) {
-            vx = 180;
-        }
-
         const min = Math.floor(width / 2);
         const max = this.size - width + min;
 
         this.particles.push({
-            kind, color, width, vx, vy, min, max,
+            color, width, vx, vy, min, max,
             x: Math.max(min, Math.min(max, start.x)),
             y: Math.max(min, Math.min(max, start.y)),
             born: now,
@@ -44,9 +35,8 @@ export class BrushMotion {
     step(now, plot) {
         this.particles = this.particles.filter(particle => {
             const age = (now - particle.born) / 1000;
-            const lifetime = particle.kind === 'ball' ? 8 : 4;
 
-            if (age >= lifetime) {
+            if (age >= 8) {
                 return false;
             }
 
@@ -54,13 +44,7 @@ export class BrushMotion {
             particle.last = now;
             const from = { x: Math.floor(particle.x), y: Math.floor(particle.y) };
 
-            if (particle.kind === 'wind') {
-                particle.vx += 90 * dt;
-                particle.vy += Math.sin(age * 6) * 160 * dt;
-            } else {
-                particle.vy += 480 * dt;
-            }
-
+            particle.vy += 480 * dt;
             particle.vx *= Math.exp(-0.5 * dt);
             particle.x += particle.vx * dt;
             particle.y += particle.vy * dt;
@@ -89,7 +73,7 @@ export class BrushMotion {
 
             plot(from, { x: Math.floor(particle.x), y: Math.floor(particle.y) }, particle);
 
-            return !resting && (!outside || particle.kind === 'ball');
+            return !resting;
         });
     }
 
