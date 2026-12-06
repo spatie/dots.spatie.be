@@ -38,6 +38,8 @@ The brush tests need Node.js 18+ and no npm packages.
 - Ball is a client-side physics brush: drag to aim and release to launch. Balls lose energy on bounces and stop at rest or after eight seconds. Each tab holds at most twelve balls and stores no trail history. Stop motion or Escape ends local effects without erasing pixels. Hidden tabs, disconnects, and network backpressure cancel motion; physics contributes at most 8,192 queued pixels at a time.
 - Rainbow changes color along your stroke. Mirror reflects each painted pixel left to right; Radial repeats it with eight-way symmetry around the board center. Mirror and Radial use the selected color. These brushes add pixels rather than transforming existing artwork, work with the keyboard and 1–20 px widths, and queue at most 8,192 pixels. All brushes use the existing RGB pixel protocol, so other clients need no new message types.
 
+Cloud serves public modules with a one-year immutable cache. After changing a brush module, update its import's `v` query in `resources/views/canvas.html` to the first 12 characters of the file's SHA-256 hash so returning visitors load the matching code.
+
 ### Binary protocol
 
 All indices are row-major (`y * 1000 + x`), unsigned, little-endian. Colors are three bytes in red, green, blue order; JSON colors are integers `0x000000` through `0xffffff`.
