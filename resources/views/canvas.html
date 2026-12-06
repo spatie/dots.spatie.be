@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#f6e65c" />
     <meta
       name="description"
@@ -53,6 +53,9 @@
       * {
         box-sizing: border-box;
       }
+      html, body {
+        overscroll-behavior: none;
+      }
       body {
         margin: 0;
         color: var(--ink);
@@ -77,6 +80,7 @@
       }
       button {
         cursor: pointer;
+        user-select: none;
       }
       input {
         font-size: 16px;
@@ -107,7 +111,7 @@
       .app {
         height: 100svh;
         height: 100dvh;
-        min-height: 600px;
+        min-height: 0;
         display: flex;
         flex-direction: column;
         overflow: hidden;
@@ -116,8 +120,9 @@
         display: flex;
         align-items: center;
         gap: 22px;
-        min-height: 76px;
-        padding: 0 26px;
+        min-height: 68px;
+        flex: none;
+        padding: env(safe-area-inset-top) max(20px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left));
         background: var(--yellow);
         border-bottom: 2px solid var(--ink);
       }
@@ -231,20 +236,23 @@
         font-variant-numeric: tabular-nums;
       }
       main {
-        display: flex;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 288px;
         flex: 1;
         min-height: 0;
-        flex-direction: column;
       }
       .stage {
         position: relative;
-        flex: 1;
-        min-height: 220px;
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
         isolation: isolate;
       }
       #viewport {
-        position: absolute;
-        inset: 0;
+        position: relative;
+        flex: 1;
+        min-height: 0;
         overflow: hidden;
         background-color: #dce7ce;
         background-image: radial-gradient(#91a587 1px, transparent 1px);
@@ -330,17 +338,16 @@
         white-space: nowrap;
       }
       .player {
-        width: 300px;
-        max-width: 100%;
-        margin-left: 20px;
+        padding-top: 16px;
+        border-top: 1px solid var(--border);
       }
       #name-form {
         display: grid;
-        grid-template-columns: auto minmax(0, 1fr) auto;
-        align-items: center;
-        gap: 8px;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 6px;
       }
       #name-form label {
+        grid-column: 1 / -1;
         margin: 0;
         font-size: 11px;
       }
@@ -366,13 +373,12 @@
       .navigation {
         display: flex;
         flex: none;
-        flex-wrap: wrap;
         align-items: center;
-        justify-content: center;
+        justify-content: flex-end;
         gap: 4px;
-        padding: 5px 16px;
+        padding: 4px 12px;
         background: var(--panel);
-        border-bottom: 1px solid var(--border);
+        border-top: 1px solid var(--border);
       }
       .navigation button {
         display: flex;
@@ -385,15 +391,6 @@
         border: 1px solid transparent;
         font-size: 11px;
       }
-      .navigation button[aria-pressed="true"] {
-        background: var(--yellow);
-        border-color: var(--ink);
-      }
-      .divider {
-        height: 24px;
-        border-left: 1px solid #28352d40;
-        margin: 0 4px;
-      }
       #zoom {
         min-width: 44px;
         text-align: center;
@@ -401,22 +398,22 @@
         font-variant-numeric: tabular-nums;
       }
       .canvas-stats {
-        position: absolute;
-        bottom: 20px;
-        right: 22px;
-        text-align: right;
+        margin-right: auto;
         font-size: 11px;
-        background: var(--panel);
-        padding: 8px 12px;
-        border: 1px solid var(--border);
+        color: var(--muted);
+      }
+      #fit {
+        white-space: nowrap;
       }
       .canvas-stats strong {
         font-size: 13px;
       }
       #feedback {
-        margin: 12px 0 0;
+        margin: 0;
         color: var(--muted);
         font-size: 11px;
+        line-height: 1.6;
+        min-height: 36px;
       }
       #feedback:empty {
         display: none;
@@ -425,21 +422,25 @@
         color: #a13219;
       }
       .dock {
-        flex-shrink: 0;
-        padding: 14px 26px max(18px, env(safe-area-inset-bottom));
-        border-top: 2px solid var(--ink);
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: 20px 20px max(16px, env(safe-area-inset-bottom));
+        border-left: 1px solid var(--border);
         background: var(--paper);
       }
       .dock-inner {
-        max-width: 1080px;
-        margin: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
       }
       .dock-heading {
         display: flex;
         align-items: center;
-        gap: 14px;
+        justify-content: space-between;
+        gap: 8px;
         min-height: 24px;
-        margin-bottom: 12px;
+        margin-bottom: 8px;
       }
       h2 {
         margin: 0;
@@ -461,21 +462,10 @@
         border: 1px solid var(--ink);
       }
       #status {
-        margin-left: auto;
+        min-width: 64px;
+        text-align: right;
         font-size: 11px;
         color: var(--muted);
-      }
-      #stroke-toggle {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        min-height: 44px;
-        padding: 0 10px;
-        border: 1px solid var(--border);
-        background: var(--panel);
-        font-size: 11px;
-        font-variant-numeric: tabular-nums;
-        white-space: nowrap;
       }
       .stroke-sample {
         display: block;
@@ -484,15 +474,7 @@
         background: var(--ink);
       }
       #stroke-settings {
-        position: fixed;
-        inset: auto;
-        width: 240px;
-        margin: 0;
-        padding: 16px;
-        color: var(--ink);
-        background: var(--panel);
-        border: 1px solid var(--ink);
-        box-shadow: var(--shadow);
+        min-width: 0;
       }
       .stroke-heading {
         display: flex;
@@ -506,7 +488,7 @@
         display: block;
         width: 100%;
         height: 44px;
-        margin: 8px 0;
+        margin: 0;
         accent-color: var(--ink);
       }
       .stroke-limits {
@@ -517,9 +499,8 @@
       }
       #palette {
         display: grid;
-        grid-template-columns: repeat(17, minmax(44px, 1fr));
-        gap: 10px;
-        overflow-x: auto;
+        grid-template-columns: repeat(5, minmax(44px, 1fr));
+        gap: 6px;
         margin: -4px;
         padding: 4px 4px 7px;
       }
@@ -528,9 +509,9 @@
         position: relative;
         height: 44px;
         padding: 0;
-        border: 1px solid var(--ink);
+        border: 1px solid var(--border);
         background: var(--swatch);
-        box-shadow: 0 3px 0 var(--ink);
+        box-shadow: inset 0 0 0 3px var(--paper);
       }
       .swatch[aria-pressed="true"],
       .custom-color[data-selected="true"] {
@@ -676,7 +657,7 @@
         .navigation button:hover {
           background: #e7ecd9;
         }
-        #stroke-toggle:hover {
+        .brushes button:hover, .tray-tabs button:hover, #stop-motion:hover:not(:disabled) {
           background: #e7ecd9;
         }
         #name-form button:hover {
@@ -700,128 +681,209 @@
           display: none;
         }
       }
-      @media (max-width: 900px) {
-        header p {
-          max-width: 150px;
-        }
-        .navigation button {
-          padding: 0 8px;
-        }
+      .brushes {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
       }
-      @media (max-width: 700px) {
-        .app {
-          min-height: 640px;
-        }
+      .brushes button {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        min-height: 64px;
+        padding: 6px 2px;
+        border: 1px solid var(--border);
+        background: transparent;
+        font-size: 10px;
+      }
+      .brushes button[aria-pressed="true"] {
+        background: var(--yellow);
+        border-color: var(--ink);
+        box-shadow: 0 2px 0 var(--ink);
+      }
+      #tool-help {
+        min-height: 36px;
+        margin: 12px 0 0;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.6;
+      }
+      .motion-controls {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 4px;
+      }
+      #motion-count {
+        color: var(--muted);
+        font-size: 10px;
+        font-variant-numeric: tabular-nums;
+      }
+      #stop-motion {
+        min-height: 44px;
+        border: 1px solid var(--border);
+        padding: 0 10px;
+        background: var(--panel);
+        font-size: 11px;
+      }
+      #stop-motion:disabled {
+        background: transparent;
+      }
+      #stroke-value {
+        font-variant-numeric: tabular-nums;
+      }
+      .tray-tabs {
+        display: none;
+      }
+      @media (max-width: 1000px) {
         header {
-          display: grid;
-          grid-template-columns: auto minmax(0, 1fr);
-          min-height: 116px;
-          padding: 8px 16px;
-          gap: 4px 12px;
-        }
-        header p {
-          display: none;
+          gap: 12px;
         }
         .wordmark {
-          width: 90px;
-          height: 26px;
+          width: 76px;
+          height: 22px;
         }
         .cube {
-          width: 30px;
-          height: 34px;
+          width: 28px;
+          height: 32px;
         }
         h1 {
           gap: 8px;
         }
         .header-right {
-          gap: 10px;
-        }
-        .flare-promo {
-          grid-column: 1;
-          grid-row: 2;
-          justify-self: start;
-          min-height: 44px;
-          padding: 0;
-          border: 0;
-          gap: 10px;
+          gap: 8px;
         }
         .flare-promo img {
           width: 19px;
           height: 29px;
         }
-        .flare-copy {
-          flex-direction: row;
-          align-items: center;
-          gap: 8px;
-          font-size: 11px;
-        }
-        .flare-copy strong {
-          font-size: 14px;
-        }
-        .flare-copy > span {
+        .flare-copy, .about-label {
           display: none;
-        }
-        .history-link {
-          grid-column: 2;
-          grid-row: 2;
-          justify-self: end;
-          align-items: end;
         }
         #about-open {
           width: 44px;
           justify-content: center;
           padding: 0;
         }
-        .about-label {
-          display: none;
-        }
         #connection {
           font-size: 11px;
         }
-        .player {
-          width: 100%;
-          margin: 4px 0 0;
+      }
+      @media (max-width: 700px) and (min-height: 500px) {
+        main {
+          grid-template-columns: minmax(0, 1fr);
+          grid-template-rows: minmax(0, 1fr) auto;
         }
-        .navigation {
-          justify-content: space-between;
-          padding: 5px 12px;
+        .dock {
+          overflow: visible;
+          border-left: 0;
+          border-top: 1px solid var(--border);
+          padding: 0 12px max(8px, env(safe-area-inset-bottom));
+        }
+        .tray-tabs {
+          display: grid;
+          grid-template-columns: repeat(4, 1fr);
+          margin-bottom: 8px;
+          border-bottom: 1px solid var(--border);
+        }
+        .tray-tabs button {
+          min-height: 44px;
+          border: 0;
+          border-bottom: 2px solid transparent;
+          background: transparent;
+          font-size: 12px;
+        }
+        .tray-tabs button[aria-pressed="true"] {
+          border-bottom-color: var(--ink);
+          font-weight: 700;
+        }
+        .dock-inner {
           gap: 0;
         }
-        .navigation button {
-          padding: 0 5px;
+        .tool-panel {
+          height: 156px;
+          overflow: auto;
+          overscroll-behavior: contain;
+          padding: 4px;
+        }
+        .tool-panel:not([data-active="true"]) {
+          display: none;
+        }
+        .brush-panel > .dock-heading {
+          display: none;
+        }
+        .brushes {
+          grid-template-columns: repeat(6, minmax(0, 1fr));
+          gap: 4px;
+        }
+        .brushes button {
+          min-height: 64px;
+          font-size: 9px;
+        }
+        #tool-help {
+          min-height: 18px;
+          margin-top: 6px;
+        }
+        .motion-controls {
+          margin: 0;
+        }
+        #palette {
+          display: flex;
+          overflow-x: auto;
+          gap: 8px;
+        }
+        .swatch, .custom-color {
           min-width: 44px;
         }
-        .divider {
-          margin: 0 2px;
+        .player {
+          border: 0;
         }
-        #fit {
+        #feedback:not(:empty) {
+          min-height: 0;
+          max-height: 36px;
+          overflow-y: auto;
+          padding-top: 4px;
+        }
+      }
+      @media (max-width: 600px) {
+        header {
+          min-height: 56px;
+          padding-left: 12px;
+          padding-right: 12px;
+          gap: 8px;
+        }
+        .cube, .history-link > span, .change-count, #status {
+          display: none;
+        }
+        .flare-promo {
+          min-height: 44px;
+          padding-left: 8px;
+        }
+        .history-link {
           font-size: 10px;
         }
+        .wordmark {
+          width: 62px;
+          height: 18px;
+        }
         .canvas-stats {
-          right: 12px;
-          bottom: 12px;
-          padding: 6px 8px;
           font-size: 9px;
         }
         .canvas-stats strong {
-          font-size: 11px;
-        }
-        .dock {
-          padding: 10px 14px max(12px, env(safe-area-inset-bottom));
-        }
-        .dock-heading {
-          gap: 8px;
-          flex-wrap: wrap;
-          margin-bottom: 8px;
-        }
-        h2 {
-          font-size: 11px;
-        }
-        #status {
-          font-size: 9px;
-        }
-        #selection {
           font-size: 10px;
+        }
+        .navigation {
+          padding: 0 8px;
+          gap: 0;
+        }
+        .navigation button {
+          padding: 0 6px;
+        }
+        #zoom {
+          min-width: 36px;
         }
       }
       @media (max-width: 480px) {
@@ -848,32 +910,6 @@
         .about-footer {
           padding: 12px 18px;
         }
-        #palette {
-          gap: 5px;
-        }
-        .navigation .divider {
-          display: none;
-        }
-      }
-      @media (max-width: 360px) {
-        header {
-          padding: 0 12px;
-          gap: 8px;
-        }
-        .wordmark {
-          width: 72px;
-          height: 22px;
-        }
-        .cube {
-          width: 26px;
-          height: 30px;
-        }
-        h1 {
-          gap: 6px;
-        }
-        #zoom {
-          display: none;
-        }
       }
     </style>
   </head>
@@ -895,7 +931,6 @@
         </h1>
         <p>The shared pixel playground.<br />Draw something together.</p>
         <div class="header-right">
-          <span id="connection" role="status"><span id="online">Connecting…</span></span>
           <button
             id="about-open"
             type="button"
@@ -926,58 +961,11 @@
         </a>
       </header>
       <main>
-        <nav class="navigation" aria-label="Canvas controls">
-          <button id="draw" aria-label="Pencil" aria-pressed="true" title="Pencil: drag to draw">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="m15 5 4 4M4 20l4-1 12-12a2.8 2.8 0 0 0-4-4L4 15z" />
-            </svg>
-          </button>
-          <button
-            id="line"
-            aria-label="Straight line"
-            aria-pressed="false"
-            title="Straight line: drag from start to end"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M5 19 19 5M3 17h4v4H3zm14-14h4v4h-4z" />
-            </svg>
-          </button>
-          <button id="pan" aria-label="Pan" aria-pressed="false" title="Pan: drag to explore">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 3v18M3 12h18M8 7l4-4 4 4M8 17l4 4 4-4M7 8l-4 4 4 4M17 8l4 4-4 4" />
-            </svg>
-          </button>
-          <span class="divider" aria-hidden="true"></span>
-          <button id="out" aria-label="Zoom out" title="Zoom out">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg></button
-          ><span id="zoom">1200%</span
-          ><button id="in" aria-label="Zoom in" title="Zoom in">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14" /></svg>
-          </button>
-          <button id="fit" title="See the whole canvas">Fit</button>
-          <section class="player" aria-label="Your player" hidden>
-            <form id="name-form">
-              <label for="name">Your name</label
-              ><input
-                id="name"
-                type="text"
-                maxlength="24"
-                value=""
-                placeholder="Choose a name"
-                autocomplete="off"
-                spellcheck="false"
-                data-1p-ignore
-                data-lpignore="true"
-              />
-              <button type="submit" aria-label="Save player name">Save</button>
-            </form>
-          </section>
-        </nav>
         <section class="stage" aria-label="Shared canvas">
           <div
             id="viewport"
             tabindex="0"
-            aria-label="Pixel canvas. Drag to draw. Hold Space and drag, or choose the hand tool, to pan. Scroll or pinch to zoom. Arrow keys move the target; Enter paints."
+            aria-label="Pixel canvas. Drag to draw or aim a physics brush. Hold Space and drag, or choose Pan, to move. Scroll or pinch to zoom. Arrow keys move the target; Enter uses the brush. Escape stops motion."
             data-tool="draw"
           >
             <div id="board">
@@ -994,32 +982,71 @@
             </div>
             <div id="cursors" aria-hidden="true"></div>
           </div>
-          <div class="canvas-stats">
-            <span
-              title="Actual color changes since this counter was introduced. Repainting the same color doesn’t count."
-              ><strong id="changed">—</strong> pixel changes</span
-            >
-          </div>
+          <nav class="navigation" aria-label="Canvas view">
+            <div class="canvas-stats">
+              <span id="connection" role="status"><span id="online">Connecting…</span></span>
+              <span class="change-count" title="Actual color changes. Repainting the same color doesn’t count.">
+                <strong id="changed">—</strong> pixel changes
+              </span>
+            </div>
+            <span id="status" role="status">Loading canvas…</span>
+            <button id="out" aria-label="Zoom out" title="Zoom out">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
+            </button>
+            <span id="zoom">100%</span>
+            <button id="in" aria-label="Zoom in" title="Zoom in">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14" /></svg>
+            </button>
+            <button id="fit" title="See the whole canvas">Fit board</button>
+          </nav>
         </section>
-        <section class="dock" aria-label="Drawing controls">
+        <aside class="dock" aria-label="Drawing controls">
+          <nav class="tray-tabs" aria-label="Tool settings">
+            <button data-panel="brush-panel" aria-controls="brush-panel" aria-pressed="true">Brushes</button>
+            <button data-panel="color-panel" aria-controls="color-panel" aria-pressed="false">Color</button>
+            <button data-panel="stroke-settings" aria-controls="stroke-settings" aria-pressed="false">Width</button>
+            <button data-panel="player-panel" aria-controls="player-panel" aria-pressed="false">Player</button>
+          </nav>
           <div class="dock-inner">
-            <div class="dock-heading">
-              <h2>Pick a color</h2>
-              <span id="selection">Red</span>
-              <button
-                id="stroke-toggle"
-                type="button"
-                popovertarget="stroke-settings"
-                aria-label="Stroke width: 1 pixel"
-                title="Stroke width"
-              >
-                <span class="stroke-sample" aria-hidden="true"></span>
-                <span id="stroke-value">1 px</span><span aria-hidden="true">⌃</span>
-              </button>
-              <div id="stroke-settings" popover aria-label="Stroke width">
+            <section id="brush-panel" class="tool-panel brush-panel" data-active="true" aria-label="Brushes">
+              <div class="dock-heading"><h2>Drawing tools</h2></div>
+              <div class="brushes" role="group" aria-label="Brush">
+                <button id="draw" aria-label="Pencil" aria-pressed="true" aria-describedby="tool-help">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1 12-12a2.8 2.8 0 0 0-4-4L4 15z" /></svg>
+                  <span>Pencil</span>
+                </button>
+                <button id="line" aria-label="Straight line" aria-pressed="false" aria-describedby="tool-help">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M3 17h4v4H3zm14-14h4v4h-4z" /></svg>
+                  <span>Line</span>
+                </button>
+                <button id="pan" aria-label="Pan" aria-pressed="false" aria-describedby="tool-help">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M8 7l4-4 4 4M8 17l4 4 4-4M7 8l-4 4 4 4M17 8l4 4-4 4" /></svg>
+                  <span>Pan</span>
+                </button>
+                <button id="ball" aria-label="Bouncy ball" aria-pressed="false" aria-describedby="tool-help">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="16" cy="7" r="4" /><path d="M3 20c0-9 7-14 10-2m-1 3h9" /></svg>
+                  <span>Ball</span>
+                </button>
+                <button id="ink" aria-label="Falling ink" aria-pressed="false" aria-describedby="tool-help">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11ZM3 4v6m18 3v6" /></svg>
+                  <span>Falling ink</span>
+                </button>
+                <button id="wind" aria-label="Wind" aria-pressed="false" aria-describedby="tool-help">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h12a3 3 0 1 0-3-3M3 12h16a3 3 0 1 1-3 3M3 16h6a3 3 0 1 1-3 3" /></svg>
+                  <span>Wind</span>
+                </button>
+              </div>
+              <p id="tool-help">Drag on the board to draw freely.</p>
+              <div class="motion-controls">
+                <span id="motion-count" role="status">No active motion</span>
+                <button id="stop-motion" disabled>Stop motion</button>
+              </div>
+            </section>
+            <section id="stroke-settings" class="tool-panel" aria-label="Stroke width">
                 <div class="stroke-heading">
                   <label for="stroke-width">Stroke width</label>
                   <span class="stroke-sample" aria-hidden="true"></span>
+                  <output id="stroke-value" for="stroke-width">1 px</output>
                 </div>
                 <input
                   id="stroke-width"
@@ -1031,9 +1058,9 @@
                   aria-valuetext="1 pixel"
                 />
                 <div class="stroke-limits" aria-hidden="true"><span>1 px</span><span>20 px</span></div>
-              </div>
-              <span id="status" role="status">Loading canvas…</span>
-            </div>
+            </section>
+            <section id="color-panel" class="tool-panel" aria-label="Color">
+              <div class="dock-heading"><h2>Pick a color</h2><span id="selection">Red</span></div>
             <div id="palette" role="group" aria-label="Colors">
               <label class="custom-color" title="Choose any color">
                 <input id="custom-color" type="color" value="#e50000" aria-label="Choose any color" />
@@ -1045,9 +1072,18 @@
                 </svg>
               </label>
             </div>
+            </section>
+            <section id="player-panel" class="player tool-panel" aria-label="Your player">
+              <form id="name-form">
+                <label for="name">Name shown with your cursor</label>
+                <input id="name" type="text" maxlength="24" value="" placeholder="Choose a name"
+                  autocomplete="off" spellcheck="false" data-1p-ignore data-lpignore="true" />
+                <button type="submit" aria-label="Save player name">Save</button>
+              </form>
+            </section>
             <p id="feedback" role="status"></p>
           </div>
-        </section>
+        </aside>
       </main>
     </div>
     <dialog id="about" aria-labelledby="about-title" aria-describedby="about-intro">
@@ -1071,11 +1107,17 @@
             or pinch to zoom. You can draw at every zoom level.
           </p>
           <p>
+            Try Ball, Falling ink, or Wind: drag to aim and release to leave a moving trail.
+            Each effect stops within eight seconds. Stop motion ends your effects, not other
+            players’ effects, and leaves the painted pixels in place.
+          </p>
+          <p>
             Player names follow live cursors. Your name is saved in this browser, not in an account.
             The online count measures connected tabs, not unique people.
           </p>
           <p>
-            For keyboard drawing, focus the canvas, move with the arrow keys, and press Enter to paint.
+            For keyboard drawing, focus the canvas, move with the arrow keys, and press Enter to
+            paint or launch a brush. Escape stops your motion. Fit board shows the whole canvas.
           </p>
         </section>
         <section aria-labelledby="about-rust">
@@ -1107,6 +1149,8 @@
     </dialog>
     <noscript>This canvas needs JavaScript to connect and draw.</noscript>
     <script type="module">
+      import { BrushMotion } from "/brush-motion.mjs";
+
       const $ = (id) => document.getElementById(id);
       $("about-open").onclick = () => $("about").showModal();
       const view = $("viewport"),
@@ -1145,6 +1189,8 @@
       const size = config.size,
         pixels = new Uint32Array(size * size),
         image = context.createImageData(size, size);
+      const motion = new BrushMotion(size);
+      const physicsTools = ["ball", "ink", "wind"];
       for (const id of ["canvas", "preview"]) {
         $(id).width = $(id).height = size;
       }
@@ -1211,20 +1257,10 @@
         cursor();
       }
       $("custom-color").oninput = (event) => selectColor(parseInt(event.target.value.slice(1), 16));
-      $("stroke-settings").addEventListener("beforetoggle", (event) => {
-        if (event.newState !== "open") return;
-        const rect = $("stroke-toggle").getBoundingClientRect();
-        Object.assign($("stroke-settings").style, {
-          left: `${Math.max(12, Math.min(rect.left, innerWidth - 252))}px`,
-          bottom: `${innerHeight - rect.top + 10}px`,
-        });
-      });
-      window.addEventListener("resize", () => $("stroke-settings").hidePopover());
       $("stroke-width").oninput = (event) => {
         strokeWidth = Number(event.target.value);
         const description = `${strokeWidth} ${strokeWidth === 1 ? "pixel" : "pixels"}`;
         $("stroke-value").textContent = `${strokeWidth} px`;
-        $("stroke-toggle").setAttribute("aria-label", `Stroke width: ${description}`);
         $("stroke-width").setAttribute("aria-valuetext", description);
         document.documentElement.style.setProperty("--stroke-width", `${strokeWidth}px`);
         cursor();
@@ -1278,8 +1314,6 @@
           display: scale >= 6 ? "block" : "none",
           backgroundSize: `${scale}px ${scale}px`,
         });
-        document.querySelector(".player").hidden =
-          size * scale <= Math.min(view.clientWidth, view.clientHeight);
         $("zoom").textContent = `${Math.round(scale * 100)}%`;
         cursor();
         drawVisitors();
@@ -1290,15 +1324,9 @@
         transform();
       }
       function fit() {
-        const narrow = matchMedia("(max-width: 700px)").matches;
-        const top = 16;
-        const bottom = narrow ? document.querySelector(".canvas-stats").offsetHeight + 28 : 99;
-        scale = Math.min((view.clientWidth - 70) / size, (view.clientHeight - top - bottom) / size);
+        scale = Math.max(0.01, Math.min(view.clientWidth - 32, view.clientHeight - 32) / size);
         center({ x: (size - 1) / 2, y: (size - 1) / 2 });
-        offsetY += (top - bottom) / 2;
-        transform();
         fitted = true;
-        feedback("Draw at any zoom. Scroll or pinch for a closer look.");
       }
       function zoom(factor, x = view.clientWidth / 2, y = view.clientHeight / 2) {
         const next = Math.max(0.2, Math.min(40, scale * factor));
@@ -1314,7 +1342,8 @@
       }
       function cursor() {
         const p = hover ? pixel(hover) : document.activeElement === view ? target : null;
-        $("cursor").style.display = valid(p) && tool !== "pan" && !space && scale >= 3 ? "block" : "none";
+        const keyboardTarget = !hover && document.activeElement === view;
+        $("cursor").style.display = valid(p) && tool !== "pan" && !space && (scale >= 3 || keyboardTarget) ? "block" : "none";
         if (valid(p)) {
           const left = Math.max(0, p.x - Math.floor(strokeWidth / 2)),
             top = Math.max(0, p.y - Math.floor(strokeWidth / 2)),
@@ -1351,23 +1380,23 @@
             remotes.delete(id);
           }
       }
-      function paint(p) {
+      function paint(p, color = selected) {
         if (!ready || !valid(p)) return;
         const index = p.y * size + p.x;
-        if (pixels[index] === selected) return;
-        pixels[index] = selected;
-        outgoing.set(index, selected);
-        context.fillStyle = cssColor(selected);
+        if (pixels[index] === color) return;
+        pixels[index] = color;
+        outgoing.set(index, color);
+        context.fillStyle = cssColor(color);
         context.fillRect(p.x, p.y, 1, 1);
       }
-      function stamp(p, plot = paint) {
+      function stamp(p, plot = paint, width = strokeWidth) {
         if (!valid(p)) return;
-        const left = p.x - Math.floor(strokeWidth / 2),
-          top = p.y - Math.floor(strokeWidth / 2);
-        for (let y = Math.max(0, top); y < Math.min(size, top + strokeWidth); y++)
-          for (let x = Math.max(0, left); x < Math.min(size, left + strokeWidth); x++)
+        const left = p.x - Math.floor(width / 2),
+          top = p.y - Math.floor(width / 2);
+        for (let y = Math.max(0, top); y < Math.min(size, top + width); y++)
+          for (let x = Math.max(0, left); x < Math.min(size, left + width); x++)
             plot({ x, y });
-        target = p;
+        if (plot === paint) target = p;
       }
       function line(a, b, plot) {
         let x = a.x,
@@ -1432,6 +1461,39 @@
           socket.close();
         }
       }
+      function motionStatus() {
+        const count = motion.particles.length;
+        const label = count ? `${count} / 12 in motion` : "No active motion";
+        if ($("motion-count").textContent !== label) $("motion-count").textContent = label;
+        $("stop-motion").disabled = count === 0;
+      }
+      function stopMotion() {
+        motion.clear();
+        motionStatus();
+      }
+      function launch(start, end) {
+        if (!ready) return;
+        const launched = motion.launch(tool, start, end, selected, strokeWidth, performance.now());
+        feedback(launched ? "" : "12 effects are moving. Stop motion or wait for one to finish.");
+        motionStatus();
+      }
+      $("stop-motion").onclick = stopMotion;
+      setInterval(() => {
+        if (!motion.particles.length) return;
+        if (!ready || document.hidden || outgoing.size >= 8192 || socket.bufferedAmount > 65536 || pendingAcks > 128) {
+          stopMotion();
+          return;
+        }
+        motion.step(performance.now(), (from, to, particle) => {
+          line(from, to, (point) => stamp(point, (pixel) => {
+            if (outgoing.size < 8192) paint(pixel, particle.color);
+          }, particle.width));
+        });
+        motionStatus();
+      }, 33);
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) stopMotion();
+      });
       function connect() {
         if (!active) return;
         socket = new WebSocket(
@@ -1482,6 +1544,7 @@
         };
         socket.onclose = () => {
           ready = false;
+          stopMotion();
           pendingAcks = 0;
           outgoing.clear();
           stroke = null;
@@ -1501,6 +1564,7 @@
       view.onpointerdown = (event) => {
         if (event.button !== 0 && event.button !== 1) return;
         event.preventDefault();
+        view.focus({ preventScroll: true });
         const p = position(event);
         hover = p;
         pointers.set(event.pointerId, p);
@@ -1559,6 +1623,17 @@
             preview.clearRect(0, 0, size, size);
             preview.fillStyle = cssColor(selected);
             line(stroke.start, p, (q) => stamp(q, (r) => preview.fillRect(r.x, r.y, 1, 1)));
+          } else if (physicsTools.includes(tool) && valid(p) && valid(stroke.start)) {
+            preview.clearRect(0, 0, size, size);
+            preview.strokeStyle = cssColor(selected);
+            preview.lineWidth = 2 / scale;
+            preview.beginPath();
+            preview.moveTo(stroke.start.x, stroke.start.y);
+            preview.lineTo(p.x, p.y);
+            preview.stroke();
+            preview.beginPath();
+            preview.arc(stroke.start.x, stroke.start.y, Math.max(strokeWidth / 2, 5 / scale), 0, Math.PI * 2);
+            preview.stroke();
           }
           stroke.last = p;
           stroke.screen = hover;
@@ -1572,7 +1647,9 @@
             line(stroke.start, p, stamp);
           else if (!stroke.pan && tool === "draw" && valid(p) && valid(stroke.last))
             line(stroke.last, p, stamp);
-          if (!stroke.pan && ready) {
+          if (!stroke.pan && physicsTools.includes(tool) && valid(p) && valid(stroke.start)) {
+            launch(stroke.start, p);
+          } else if (!stroke.pan && ready) {
             feedback("");
           }
         }
@@ -1621,12 +1698,16 @@
             y: Math.max(0, Math.min(size - 1, target.y + y)),
           };
           hover = null;
-          center(target);
+          if (fitted) cursor();
+          else center(target);
         } else if (event.key === "Enter") {
           event.preventDefault();
-          stamp(target);
+          if (physicsTools.includes(tool)) launch(target, target);
+          else {
+            stamp(target);
+            feedback(`Painted ${target.x}, ${target.y}.`);
+          }
           flush();
-          feedback(`Painted ${target.x}, ${target.y}.`);
         }
       };
       function holdSpace(held) {
@@ -1635,6 +1716,12 @@
         cursor();
       }
       document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          stopMotion();
+          stroke = null;
+          preview.clearRect(0, 0, size, size);
+          return;
+        }
         if (event.key !== " " || event.target.closest("input, textarea, select")) return;
         if (!hover && document.activeElement !== view) return;
         event.preventDefault();
@@ -1648,24 +1735,40 @@
       window.addEventListener("blur", () => holdSpace(false));
       view.onfocus = cursor;
       view.onblur = cursor;
-      ["draw", "line", "pan"].forEach(
+      const toolHelp = {
+        draw: "Drag on the board to draw freely.",
+        line: "Drag from the start of your line to the end.",
+        pan: "Drag to explore. Fit board shows everything again.",
+        ball: "Drag to aim, release to bounce. Slows to a stop.",
+        ink: "Drag to aim, release to drop a trail of ink.",
+        wind: "Drag to aim, release to drift on a gust of wind.",
+      };
+      Object.keys(toolHelp).forEach(
         (id) =>
           ($(id).onclick = () => {
             tool = id;
             view.dataset.tool = id;
-            ["draw", "line", "pan"].forEach((name) =>
+            stroke = null;
+            preview.clearRect(0, 0, size, size);
+            Object.keys(toolHelp).forEach((name) =>
               $(name).setAttribute("aria-pressed", String(name === id)),
             );
-            feedback(
-              id === "pan"
-                ? "Drag to move around the canvas."
-                : id === "line"
-                  ? "Drag from the start of your line to the end."
-                  : "Drag on the canvas to draw freely.",
-            );
+            $("tool-help").textContent = toolHelp[id];
+            feedback("");
             cursor();
           }),
       );
+      document.querySelectorAll("[data-panel]").forEach((button) => {
+        button.onclick = () => {
+          document.querySelectorAll("[data-panel]").forEach((tab) =>
+            tab.setAttribute("aria-pressed", String(tab === button)),
+          );
+          document.querySelectorAll(".tool-panel").forEach((panel) => {
+            panel.dataset.active = String(panel.id === button.dataset.panel);
+          });
+          feedback("");
+        };
+      });
       $("in").onclick = () => zoom(1.5);
       $("out").onclick = () => zoom(1 / 1.5);
       $("fit").onclick = fit;
@@ -1696,6 +1799,7 @@
       window.addEventListener("pagehide", () => {
         active = false;
         ready = false;
+        stopMotion();
         socket.close();
       });
       window.addEventListener("pageshow", (event) => {
