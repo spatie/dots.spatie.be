@@ -181,6 +181,43 @@ async fn history_paginates_newest_first_without_inventing_missed_hours(app: Appl
 }
 
 #[laravel::test(app = history_app)]
+async fn history_cursor_keeps_older_captures_stable_when_new_captures_arrive_or_are_removed(
+    app: Application,
+) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let start = "2026-11-29T07:02:00Z".parse::<Timestamp>()?.as_second();
+    let saved: Vec<_> = (0..203).map(|hour| start + hour * 3600).collect();
+    storage::put("history/index-v1.json", serde_json::to_vec(&saved)?).await?;
+    app.travel_to("2026-12-08T14:15:00Z".parse::<Timestamp>()?);
+    let first = app.get("/history/captures").await;
+    first.assert_ok().assert_json(json!({"next_before": saved[103]}));
+
+    let canvas = app.resolve::<Canvas>().await;
+    let history = app.resolve::<CanvasHistory>().await;
+    history.capture(&canvas).await?;
+    history.remove(&[saved[103], saved[101]].into()).await?;
+    let second = app.get(format!("/history/captures?before={}", saved[103])).await;
+    let expected: Vec<_> = saved[2..103]
+        .iter()
+        .rev()
+        .copied()
+        .filter(|at| *at != saved[101])
+        .collect();
+    second
+        .assert_ok()
+        .assert_json(json!({"captures": expected, "next_before": saved[2]}));
+    app.get(format!("/history/captures?before={}", saved[2]))
+        .await
+        .assert_ok()
+        .assert_json(json!({"captures": [saved[1], saved[0]], "next_before": null}));
+    app.get(format!("/history/captures?before={}", saved[0]))
+        .await
+        .assert_ok()
+        .assert_json(json!({"captures": [], "next_before": null}));
+    Ok(())
+}
+
+#[laravel::test(app = history_app)]
 async fn failed_history_writes_can_retry_and_do_not_publish_partial_captures(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
     app.freeze_second();

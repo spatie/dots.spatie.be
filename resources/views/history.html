@@ -350,22 +350,23 @@
       .thumb-time span {
         font-size: 10px;
       }
-      .pagination {
+      .archive-more {
         display: flex;
         align-items: center;
-        justify-content: space-between;
+        justify-content: center;
+        flex-wrap: wrap;
         gap: 12px;
         margin-top: 32px;
         padding-top: 20px;
         border-top: 1px solid var(--border);
       }
-      .pagination button {
+      .archive-more button {
         background: transparent;
         font-size: 11px;
         font-weight: 400;
         padding: 8px 12px;
       }
-      #page-info {
+      #load-status {
         font-size: 11px;
         color: var(--muted);
         text-align: center;
@@ -693,10 +694,9 @@
           <button class="text-button" id="refresh" type="button">Refresh</button>
         </div>
         <div id="days"></div>
-        <div class="pagination" aria-label="History pages">
-          <button class="action" id="previous-page" type="button">← Newer page</button>
-          <span id="page-info" role="status"></span>
-          <button class="action" id="next-page" type="button">Older page →</button>
+        <div class="archive-more" id="archive-more">
+          <span id="load-status" role="status"></span>
+          <button class="action" id="load-more" type="button">Load older captures</button>
         </div>
       </section>
       <p id="feedback" role="alert"></p>
@@ -729,10 +729,25 @@
       });
       let captures = [],
         selected = 0,
-        currentPage = 1,
-        pages = 1,
+        nextBefore = null,
         busy = false;
       const imageUrl = (at) => `/history/images/${at}`;
+      const thumbnails = new IntersectionObserver(
+        (entries) => {
+          for (const { target, isIntersecting } of entries) {
+            if (isIntersecting) target.src = target.dataset.src;
+            else target.removeAttribute("src");
+          }
+        },
+        { rootMargin: "400px 0px" },
+      );
+      const more = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting) && nextBefore && !busy) load(false);
+        },
+        { rootMargin: "400px 0px" },
+      );
+      more.observe($("archive-more"));
 
       function select(index) {
         selected = index;
@@ -756,10 +771,10 @@
       }
 
       function updateControls() {
-        $("older").disabled = busy || (selected === captures.length - 1 && currentPage === pages);
-        $("newer").disabled = busy || (selected === 0 && currentPage === 1);
-        $("previous-page").disabled = busy || currentPage === 1;
-        $("next-page").disabled = busy || currentPage === pages;
+        $("older").disabled = busy || (selected === captures.length - 1 && !nextBefore);
+        $("newer").disabled = busy || selected === 0;
+        $("load-more").disabled = busy;
+        $("load-more").hidden = !nextBefore;
         $("refresh").disabled = busy;
         $("retry").disabled = busy;
       }
@@ -790,17 +805,18 @@
             `View ${dateFormat.format(date)} at ${timeFormat.format(date)} UTC`,
           );
           button.setAttribute("aria-pressed", "false");
-          button.innerHTML = `<img src="${imageUrl(at)}" width="500" height="500" alt="" loading="lazy" decoding="async" /><span class="thumb-time"><time datetime="${date.toISOString()}">${timeFormat.format(date)}</time><span>UTC</span></span>`;
+          button.innerHTML = `<img data-src="${imageUrl(at)}" width="500" height="500" alt="" loading="lazy" decoding="async" /><span class="thumb-time"><time datetime="${date.toISOString()}">${timeFormat.format(date)}</time><span>UTC</span></span>`;
           button.addEventListener("click", () => {
             select(captures.indexOf(at));
             $("viewer").scrollIntoView({ block: "start" });
             $("viewer").focus({ preventScroll: true });
           });
           group.append(button);
+          thumbnails.observe(button.querySelector("img"));
         }
       }
 
-      async function load(page = 1) {
+      async function load(reset = true) {
         if (busy) return false;
         busy = true;
         $("feedback").textContent = "";
@@ -809,55 +825,58 @@
           $("empty").hidden = true;
           $("loading").hidden = false;
         }
+        $("load-status").textContent = "Loading captures…";
+        $("days").setAttribute("aria-busy", "true");
         updateControls();
         try {
-          const response = await fetch(`/history/captures?page=${page}`, {
-            headers: { Accept: "application/json" },
-          });
+          const response = await fetch(
+            reset ? "/history/captures" : `/history/captures?before=${nextBefore}`,
+            { headers: { Accept: "application/json" } },
+          );
           if (!response.ok) throw new Error(`History returned ${response.status}`);
           const data = await response.json();
-          captures = data.captures;
-          currentPage = data.page;
-          pages = data.pages;
+          if (reset) {
+            thumbnails.disconnect();
+            $("days").replaceChildren();
+            captures = [];
+          }
+          captures.push(...data.captures);
+          nextBefore = data.next_before;
           $("capture-interval").textContent = `every ${data.capture_interval_seconds / 60} minutes`;
-          $("days").replaceChildren();
-          appendThumbnails(captures);
+          appendThumbnails(data.captures);
           $("count").textContent = `${data.total.toLocaleString()} saved`;
-          $("page-info").textContent = `Page ${currentPage} of ${pages} · 100 per page`;
+          $("load-status").textContent = nextBefore
+            ? `${captures.length.toLocaleString()} captures loaded · Scroll for older captures`
+            : "You’ve reached the beginning of the archive.";
           $("empty").hidden = captures.length > 0;
           $("viewer").hidden = $("archive").hidden = captures.length === 0;
-          if (captures.length) select(0);
+          if (reset && captures.length) select(0);
           return true;
         } catch (error) {
           if (captures.length)
             $("feedback").textContent =
-              "Couldn’t load the captures. Try again using Refresh or the page controls.";
+              "Couldn’t load the captures. Try again using Load older captures or Refresh.";
           else $("error").hidden = false;
+          $("load-status").textContent = "Couldn’t load captures.";
           return false;
         } finally {
           busy = false;
           $("loading").hidden = true;
+          $("days").setAttribute("aria-busy", "false");
           updateControls();
         }
       }
 
       $("older").addEventListener("click", async () => {
         if (selected < captures.length - 1) select(selected + 1);
-        else if (currentPage < pages) await load(currentPage + 1);
+        else if (nextBefore && (await load(false)) && selected < captures.length - 1)
+          select(selected + 1);
       });
       $("newer").addEventListener("click", async () => {
         if (selected > 0) select(selected - 1);
-        else if (currentPage > 1 && (await load(currentPage - 1))) select(captures.length - 1);
       });
-      async function changePage(page) {
-        if (await load(page)) {
-          $("archive").scrollIntoView({ block: "start" });
-          $("days").querySelector("button")?.focus({ preventScroll: true });
-        }
-      }
-      $("previous-page").addEventListener("click", () => changePage(currentPage - 1));
-      $("next-page").addEventListener("click", () => changePage(currentPage + 1));
-      $("refresh").addEventListener("click", () => load(currentPage));
+      $("load-more").addEventListener("click", () => load(false));
+      $("refresh").addEventListener("click", () => load());
       $("retry").addEventListener("click", () => load());
       $("selected-image").addEventListener("error", () => {
         $("image-error").hidden = false;
