@@ -7,10 +7,11 @@ pub struct HistoryQuery {
     #[default = 1]
     #[validate(min_value(1))]
     page: usize,
+    before: Option<i64>,
 }
 
 pub async fn index(history: Inject<CanvasHistory>, Query(query): Query<HistoryQuery>) -> Response {
-    Json(history.page(query.page).await).with_header("cache-control", "no-store")
+    Json(history.captures(query.page, query.before).await).with_header("cache-control", "no-store")
 }
 
 pub async fn show(history: Inject<CanvasHistory>, Params(captured_at): Params<i64>) -> laravel::Result<Response> {
