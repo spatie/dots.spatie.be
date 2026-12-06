@@ -470,7 +470,7 @@
       .stroke-sample {
         display: block;
         width: 24px;
-        height: var(--stroke-width, 1px);
+        height: var(--stroke-width, 10px);
         background: var(--ink);
       }
       #stroke-settings {
@@ -1046,7 +1046,7 @@
                 <div class="stroke-heading">
                   <label for="stroke-width">Stroke width</label>
                   <span class="stroke-sample" aria-hidden="true"></span>
-                  <output id="stroke-value" for="stroke-width">1 px</output>
+                  <output id="stroke-value" for="stroke-width">10 px</output>
                 </div>
                 <input
                   id="stroke-width"
@@ -1054,8 +1054,8 @@
                   min="1"
                   max="20"
                   step="1"
-                  value="1"
-                  aria-valuetext="1 pixel"
+                  value="10"
+                  aria-valuetext="10 pixels"
                 />
                 <div class="stroke-limits" aria-hidden="true"><span>1 px</span><span>20 px</span></div>
             </section>
@@ -1197,7 +1197,7 @@
       const colors = config.palette.map((hex) => parseInt(hex.slice(1), 16));
       const cssColor = (color) => `#${color.toString(16).padStart(6, "0")}`;
       let selected = colors[5],
-        strokeWidth = 1,
+        strokeWidth = Number($("stroke-width").value),
         scale = 12,
         offsetX = 0,
         offsetY = 0,
