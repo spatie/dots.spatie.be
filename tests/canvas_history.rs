@@ -498,10 +498,12 @@ async fn timelapse_is_one_growing_full_color_stream_of_half_hour_segments(app: A
     );
 
     let second = first + 2;
-    app.get("/history/timelapse")
-        .await
-        .assert_ok()
-        .assert_json(json!({"from": first, "until": second + 1}));
+    app.get("/history/timelapse").await.assert_ok().assert_json(json!({
+        "from": first,
+        "until": second + 1,
+        "spans": [[first, second + 1]],
+        "now": second,
+    }));
     let response = app.get(format!("/history/timelapse.m3u8?from={}", first + 1)).await;
     response
         .assert_ok()
@@ -557,5 +559,14 @@ async fn timelapse_is_one_growing_full_color_stream_of_half_hour_segments(app: A
     app.get(format!("/history/timelapse/segments/{}", first + 1))
         .await
         .assert_not_found();
+
+    app.travel(10.minutes());
+    let resumed = laravel::now().timestamp().as_second();
+    timelapse.record(&canvas).await?;
+    timelapse.finish().await?;
+    app.get("/history/timelapse")
+        .await
+        .assert_json_path("spans", json!([[first, second + 1], [resumed, resumed + 1]]));
+    app.get("/timelapse").await.assert_ok().assert_see("Timelapse");
     Ok(())
 }

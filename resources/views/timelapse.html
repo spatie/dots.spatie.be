@@ -1,0 +1,1590 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f6e65c" />
+    <meta
+      name="description"
+      content="Watch the Dots canvas grow, one frame per second, across every day it has been recorded."
+    />
+    <title>Timelapse · Dots</title>
+    <link rel="canonical" href="https://dots.spatie.be/timelapse" />
+    <link rel="icon" href="/favicon.ico" />
+    <meta property="og:title" content="Timelapse · Dots" />
+    <meta property="og:description" content="The shared pixel canvas, one frame per second." />
+    <meta property="og:image" content="https://dots.spatie.be/og-image.jpg" />
+    <meta property="og:url" content="https://dots.spatie.be/timelapse" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <style>
+      :root {
+        color-scheme: light;
+        --paper: #f4f1e5;
+        --ink: #28352d;
+        --muted: #657064;
+        --yellow: #f6e65c;
+        --panel: #fffef3;
+        --border: #28352d40;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          13px/1.6 ui-monospace,
+          SFMono-Regular,
+          Consolas,
+          monospace;
+        -webkit-font-smoothing: antialiased;
+      }
+      a {
+        color: inherit;
+        text-underline-offset: 4px;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+      }
+      button,
+      a {
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+      }
+      button:focus-visible,
+      a:focus-visible {
+        outline: 2px solid var(--ink);
+        outline-offset: 4px;
+      }
+      button:disabled {
+        color: var(--muted);
+        cursor: default;
+      }
+      button:active:not(:disabled),
+      .action:active {
+        translate: 1px 1px;
+      }
+      .skip {
+        position: absolute;
+        top: -60px;
+        left: 16px;
+        padding: 10px;
+        background: var(--panel);
+        z-index: 2;
+      }
+      .skip:focus {
+        top: 12px;
+      }
+      header {
+        background: var(--yellow);
+        border-bottom: 2px solid var(--ink);
+      }
+      .topbar {
+        max-width: 1200px;
+        padding: 0 32px;
+        margin: auto;
+        min-height: 76px;
+        display: flex;
+        align-items: center;
+        gap: 40px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        text-decoration: none;
+        min-height: 48px;
+      }
+      .cube {
+        width: 36px;
+        height: 40px;
+      }
+      .wordmark {
+        width: 100px;
+        height: 29px;
+        fill: currentColor;
+      }
+      nav {
+        display: flex;
+        gap: 26px;
+        align-self: stretch;
+      }
+      nav a {
+        display: flex;
+        align-items: center;
+        text-decoration: none;
+        border-bottom: 3px solid transparent;
+        padding: 3px 0 0;
+      }
+      nav a[aria-current] {
+        border-bottom-color: var(--ink);
+        font-weight: 700;
+      }
+      .flare {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        text-decoration: none;
+        min-height: 48px;
+      }
+      .flare img {
+        width: 22px;
+        height: 34px;
+      }
+      .flare span {
+        display: grid;
+        font-size: 10px;
+        line-height: 1.6;
+      }
+      .flare strong {
+        font-size: 16px;
+      }
+      html {
+        height: 100%;
+      }
+      body {
+        min-height: 100%;
+        display: flex;
+        flex-direction: column;
+      }
+      main {
+        flex: 1;
+        width: 100%;
+        max-width: 1400px;
+        min-height: 0;
+        margin: 0 auto;
+        padding: 24px 32px 20px;
+        display: grid;
+        grid-template-rows: minmax(0, 1fr) auto auto;
+      }
+      .screen {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 320px;
+        min-height: 0;
+        border: 1px solid var(--border);
+        background: var(--panel);
+      }
+      .stage-wrap {
+        container-type: size;
+        min-height: 360px;
+        padding: 20px;
+        display: grid;
+        place-items: center;
+        background: #e9e7da;
+        border-right: 1px solid var(--border);
+      }
+      .stage {
+        position: relative;
+        width: min(100cqw, 100cqh);
+        aspect-ratio: 1;
+        overflow: hidden;
+        background: white;
+        box-shadow: 0 0 0 1px #28352d20;
+        touch-action: none;
+      }
+      .board {
+        position: absolute;
+        inset: 0;
+        transform-origin: 0 0;
+      }
+      .board video,
+      .board img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        image-rendering: pixelated;
+        background: white;
+      }
+      #status {
+        position: absolute;
+        inset: 0;
+        margin: 0;
+        padding: 24px;
+        display: grid;
+        place-items: center;
+        text-align: center;
+        background: #fffef3e6;
+      }
+      #status:empty {
+        display: none;
+      }
+      .panel {
+        min-width: 0;
+        padding: 28px 24px 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 22px;
+        overflow: auto;
+      }
+      .eyebrow {
+        margin: 0 0 6px;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      #clock {
+        display: block;
+        font-variant-numeric: tabular-nums;
+      }
+      #date {
+        display: block;
+        font-size: 14px;
+        font-weight: 700;
+      }
+      .clock-line {
+        display: flex;
+        gap: 10px;
+        align-items: baseline;
+      }
+      #time {
+        font-size: 52px;
+        letter-spacing: -0.07em;
+        line-height: 1.3;
+      }
+      .zone {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      #note {
+        margin: -8px 0 0;
+        padding: 8px 10px;
+        font-size: 11px;
+        background: #f6e65c66;
+        border-left: 3px solid var(--ink);
+      }
+      #note:empty {
+        display: none;
+      }
+      .transport {
+        display: grid;
+        grid-template-columns: 1fr 1.4fr 1fr;
+        border: 1px solid var(--ink);
+        box-shadow: 3px 3px 0 var(--ink);
+      }
+      .transport button {
+        min-height: 54px;
+        border: 0;
+        background: var(--panel);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      .transport button + button {
+        border-left: 1px solid var(--ink);
+      }
+      #play {
+        background: var(--yellow);
+        font-size: 14px;
+        font-weight: 700;
+      }
+      .field {
+        display: grid;
+        gap: 6px;
+      }
+      .field-label {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .controls-group {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: 1fr;
+        border: 1px solid var(--border);
+      }
+      .controls-group button {
+        min-width: 44px;
+        min-height: 40px;
+        padding: 0 10px;
+        border: 0;
+        background: none;
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+      }
+      .controls-group button + button {
+        border-left: 1px solid var(--border);
+      }
+      .controls-group button:disabled {
+        color: #28352d59;
+        cursor: default;
+      }
+      .controls-group button[aria-pressed="true"] {
+        background: var(--ink);
+        color: var(--panel);
+      }
+      .panel-links {
+        margin-top: auto;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0 18px;
+        font-size: 11px;
+      }
+      .panel-links a,
+      .text-button {
+        display: inline-flex;
+        align-items: center;
+        min-height: 40px;
+      }
+      .text-button {
+        padding: 0;
+        border: 0;
+        background: none;
+        text-decoration: underline;
+        text-underline-offset: 4px;
+      }
+      .keys {
+        margin: 0 0 0 auto;
+        font-size: 10px;
+        line-height: 2;
+        color: var(--muted);
+      }
+      kbd {
+        font: inherit;
+        padding: 1px 5px;
+        border: 1px solid var(--border);
+        background: var(--paper);
+        color: var(--ink);
+      }
+      .timeline {
+        padding: 12px 16px 10px;
+        border: 1px solid var(--border);
+        border-top: 0;
+        background: var(--panel);
+      }
+      .timeline-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px 16px;
+        margin-bottom: 6px;
+        font-size: 11px;
+      }
+      #range-label {
+        color: var(--muted);
+      }
+      #range-label strong {
+        color: var(--ink);
+      }
+      .timeline-head .controls-group button {
+        min-height: 32px;
+      }
+      .track {
+        position: relative;
+        cursor: pointer;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .track:focus {
+        outline: none;
+      }
+      .track:focus-visible {
+        outline: 2px solid var(--ink);
+        outline-offset: 4px;
+      }
+      #timeline {
+        display: block;
+        width: 100%;
+        height: 92px;
+      }
+      #hover-card {
+        position: absolute;
+        bottom: calc(100% - 10px);
+        z-index: 2;
+        translate: -50% 0;
+        display: grid;
+        gap: 5px;
+        padding: 6px;
+        background: var(--panel);
+        border: 1px solid var(--ink);
+        box-shadow: 3px 3px 0 var(--ink);
+        font-size: 10px;
+        white-space: nowrap;
+        pointer-events: none;
+      }
+      #hover-card img {
+        display: block;
+        width: 132px;
+        height: 132px;
+        image-rendering: pixelated;
+        background: white;
+        box-shadow: 0 0 0 1px #28352d20;
+      }
+      #hover-detail {
+        color: var(--muted);
+      }
+      .legend {
+        align-items: center;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2px 18px;
+        margin-top: 6px;
+        font-size: 10px;
+        color: var(--muted);
+      }
+      .legend .key::before {
+        content: "";
+        display: inline-block;
+        width: 18px;
+        height: 8px;
+        margin-right: 6px;
+        vertical-align: -1px;
+        border: 1px solid #28352d40;
+      }
+      .legend .recorded::before {
+        background: var(--ink);
+      }
+      .legend .gap::before {
+        background: repeating-linear-gradient(135deg, #28352d40 0 1px, #e9e7da 1px 5px);
+      }
+      .legend .live::before {
+        background: repeating-linear-gradient(135deg, #28352d55 0 2px, var(--yellow) 2px 6px);
+      }
+      .notice {
+        grid-row: 1 / -1;
+        align-self: start;
+        padding: 72px 24px;
+        border: 1px dashed var(--border);
+        background: var(--panel);
+        text-align: center;
+      }
+      .notice h1 {
+        margin: 0 0 12px;
+        font-size: 22px;
+        letter-spacing: -0.04em;
+      }
+      .notice p {
+        max-width: 48ch;
+        margin: 0 auto 24px;
+        color: var(--muted);
+      }
+      .action {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 46px;
+        padding: 10px 20px;
+        border: 1px solid var(--ink);
+        background: var(--yellow);
+        text-decoration: none;
+        font-weight: 700;
+      }
+      footer {
+        display: flex;
+        justify-content: space-between;
+        gap: 24px;
+        padding-top: 10px;
+        color: var(--muted);
+        font-size: 11px;
+      }
+      footer p {
+        margin: 0;
+        align-self: center;
+      }
+      footer a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 36px;
+      }
+      @media (hover: hover) and (pointer: fine) {
+        .transport button:hover {
+          background: #e7ecd9;
+        }
+        #play:hover {
+          background: #ffef83;
+        }
+        .controls-group button:hover:not([aria-pressed="true"], :disabled) {
+          background: #e7ecd9;
+        }
+        .action:hover {
+          background: #ffef83;
+        }
+        .flare:hover span,
+        nav a:hover {
+          text-decoration: underline;
+        }
+      }
+      @media (min-width: 801px) {
+        body {
+          height: 100dvh;
+        }
+      }
+      @media (max-width: 800px) {
+        .topbar {
+          padding: 0 20px;
+          gap: 24px;
+          min-height: 70px;
+        }
+        .brand {
+          gap: 8px;
+        }
+        .cube {
+          width: 28px;
+          height: 32px;
+        }
+        .wordmark {
+          width: 80px;
+          height: 24px;
+        }
+        nav {
+          gap: 20px;
+          margin-left: auto;
+          min-height: 70px;
+          font-size: 12px;
+        }
+        .flare {
+          display: none;
+        }
+        main {
+          display: flex;
+          flex-direction: column;
+          padding: 16px 16px 24px;
+        }
+        .screen {
+          display: contents;
+        }
+        .stage-wrap {
+          order: 1;
+          container-type: normal;
+          min-height: 0;
+          padding: 12px;
+          border: 1px solid var(--border);
+        }
+        .stage {
+          width: 100%;
+        }
+        .timeline {
+          order: 2;
+        }
+        .panel {
+          order: 3;
+          gap: 16px;
+          padding: 16px;
+          overflow: visible;
+          border: 1px solid var(--border);
+          border-top: 0;
+          background: var(--panel);
+        }
+        footer {
+          order: 4;
+          display: block;
+        }
+        #time {
+          font-size: 38px;
+        }
+        .keys {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the timelapse</a>
+    <header>
+      <div class="topbar">
+        <a class="brand" href="/" aria-label="Dots canvas">
+          <svg class="cube" viewBox="0 0 42 46" aria-hidden="true">
+            <path fill="#28352d" d="M21 0 42 12v22L21 46 0 34V12z" />
+            <path fill="#fffef3" d="m21 3 18 10-18 10L3 13z" />
+            <path fill="#ed805b" d="m3 16 16 9v17L3 33z" />
+            <path fill="#a5bd7f" d="m23 25 16-9v17l-16 9z" />
+            <path fill="#e50000" d="m21 8 9 5-9 5-9-5z" />
+          </svg>
+          <svg class="wordmark" viewBox="0 0 27 7" aria-hidden="true">
+            <path
+              d="M0 0h4v1H1v5h3v1H0zM4 1h1v5H4zM8 0h3v1H8zM7 1h1v5H7zM11 1h1v5h-1zM8 6h3v1H8zM14 0h5v1h-2v6h-1V1h-2zM21 0h5v1h-5zm0 1h1v2h-1zm0 2h5v1h-5zm4 1h1v2h-1zm-4 2h5v1h-5z"
+            />
+          </svg>
+        </a>
+        <nav aria-label="Main navigation">
+          <a href="/">Canvas</a><a href="/history">History</a
+          ><a href="/timelapse" aria-current="page">Timelapse</a>
+        </nav>
+        <a class="flare" href="https://flareapp.io/rust" target="_blank" rel="noopener noreferrer">
+          <img src="/flare.svg" width="22" height="34" alt="" />
+          <span><strong>Flare</strong>Ready for Rust errors. ↗</span>
+        </a>
+      </div>
+    </header>
+    <main id="main">
+      <section class="screen" id="screen" aria-label="Timelapse player">
+        <div class="stage-wrap">
+          <div class="stage" id="stage">
+            <div class="board" id="board">
+              <video id="video" muted playsinline preload="metadata"></video>
+              <img id="scrub-preview" width="1000" height="1000" alt="" hidden />
+            </div>
+            <p id="status" role="status">Loading the timelapse…</p>
+          </div>
+        </div>
+        <div class="panel">
+          <div>
+            <p class="eyebrow">Timelapse · one frame per second</p>
+            <time id="clock"
+              ><span id="date">&nbsp;</span
+              ><span class="clock-line"
+                ><span id="time">--:--:--</span><span class="zone">UTC</span></span
+              ></time
+            >
+          </div>
+          <p id="note" role="status" aria-live="polite"></p>
+          <div class="transport">
+            <button id="back" type="button" aria-label="Back 10 minutes">−10 min</button
+            ><button id="play" type="button">❚❚ Pause</button
+            ><button id="forward" type="button" aria-label="Forward 10 minutes">+10 min</button>
+          </div>
+          <div class="field">
+            <span class="field-label" id="speed-label"
+              >Speed <span id="speed-note"></span
+            ></span>
+            <div class="controls-group" role="group" aria-labelledby="speed-label">
+              <button type="button" data-rate="1" aria-pressed="true">1×</button
+              ><button type="button" data-rate="2" aria-pressed="false">2×</button
+              ><button type="button" data-rate="4" aria-pressed="false">4×</button
+              ><button type="button" data-rate="8" aria-pressed="false">8×</button>
+            </div>
+          </div>
+          <div class="field">
+            <span class="field-label" id="zoom-label">Board zoom <span>scroll, drag or pinch</span></span>
+            <div class="controls-group" role="group" aria-labelledby="zoom-label">
+              <button id="zoom-out" type="button" aria-label="Zoom out">−</button
+              ><button id="zoom-fit" type="button" aria-label="Fit board">Fit</button
+              ><button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+            </div>
+          </div>
+          <div class="panel-links">
+            <button class="text-button" id="copy-link" type="button">Copy link to this moment</button>
+            <a href="/history">Board history ↗</a>
+          </div>
+        </div>
+      </section>
+      <section class="timeline" id="timeline-section" aria-label="Timeline">
+        <div class="timeline-head">
+          <span id="range-label"></span>
+          <div class="controls-group" role="group" aria-label="Timeline range">
+            <button type="button" data-view="3600" aria-pressed="false">Hour</button
+            ><button type="button" data-view="86400" aria-pressed="false">Day</button
+            ><button type="button" data-view="all" aria-pressed="false">All</button>
+          </div>
+        </div>
+        <div
+          class="track"
+          id="track"
+          tabindex="0"
+          role="slider"
+          aria-label="Moment in the recording"
+          aria-valuemin="0"
+          aria-valuemax="0"
+          aria-valuenow="0"
+        >
+          <canvas id="timeline" aria-hidden="true"></canvas>
+          <div id="hover-card" hidden>
+            <img id="hover-image" width="132" height="132" alt="" hidden />
+            <time id="hover-time"></time>
+            <span id="hover-detail" hidden></span>
+          </div>
+        </div>
+        <div class="legend">
+          <span class="key recorded" aria-hidden="true">Recorded</span
+          ><span class="key gap" aria-hidden="true">No recording</span
+          ><span class="key live" aria-hidden="true">Recording now, added every half hour</span>
+          <p class="keys">
+            <kbd>Space</kbd> play · <kbd>←</kbd><kbd>→</kbd> 10 min · <kbd>⇧</kbd> 1 hour ·
+            <kbd>,</kbd><kbd>.</kbd> one second · <kbd>[</kbd><kbd>]</kbd> speed ·
+            <kbd>+</kbd><kbd>−</kbd> zoom
+          </p>
+        </div>
+      </section>
+      <div class="notice" id="empty" hidden>
+        <h1>The timelapse is warming up</h1>
+        <p id="empty-text">
+          The first half hour is still being recorded. It shows up here as soon as it’s saved.
+        </p>
+        <a class="action" href="/history">Browse the board history</a>
+      </div>
+      <footer>
+        <p>Recorded once a second and saved every half hour. All times UTC.</p>
+        <a href="https://github.com/spatie/dots.spatie.be" target="_blank" rel="noopener noreferrer"
+          >On GitHub. PRs welcome. ↗</a
+        >
+      </footer>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      // The stream records one frame per second and plays at 30 frames per second.
+      const FPS = 30,
+        MINUTE = 60,
+        HOUR = 3600,
+        DAY = 86400,
+        SKIP = 10 * MINUTE,
+        SEGMENT = 30 * MINUTE,
+        RATES = [1, 2, 4, 8],
+        HLS_SCRIPT = {
+          src: "https://cdn.jsdelivr.net/npm/hls.js@1.7.4/dist/hls.min.js",
+          integrity: "sha384-p9vgU/7IYJWd3I4STrtqxqR/2cAQlhIX7D/HrTnIMEjjcUox165b7se7sxmm3zDg",
+        };
+      const utc = (options) => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options });
+      const formats = {
+        long: utc({ weekday: "long", day: "numeric", month: "long", year: "numeric" }),
+        day: utc({ weekday: "short", day: "numeric", month: "short" }),
+        clock: utc({ hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }),
+        minute: utc({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
+      };
+      const format = (name, at) => formats[name].format(new Date(at * 1000));
+      const INK = "#28352d",
+        TRACK = "#e9e7da",
+        PANEL = "#fffef3",
+        YELLOW = "#f6e65c",
+        MUTED = "#657064",
+        FONT = "11px ui-monospace, SFMono-Regular, Consolas, monospace";
+      // Timeline layout in CSS pixels: overview strip, labels and ticks, then the track.
+      const OVERVIEW = 10,
+        LABEL_Y = 34,
+        TRACK_TOP = 48,
+        TRACK_HEIGHT = 36;
+
+      const video = $("video"),
+        stage = $("stage"),
+        board = $("board"),
+        track = $("track"),
+        canvas = $("timeline"),
+        context = canvas.getContext("2d");
+      let info = null,
+        infoAt = 0,
+        segments = [],
+        hls = null,
+        loadToken = 0,
+        loading = false,
+        wantsPlay = true,
+        waitingForMore = false,
+        playhead = 0,
+        scrubAt = null,
+        hoverAt = null,
+        view = { start: 0, end: 1 },
+        followPausedUntil = 0,
+        frameRequested = false,
+        shownSecond = null,
+        savedUrlAt = 0,
+        noteTimer = 0,
+        rate = 1,
+        zoom = 1,
+        panX = 0,
+        panY = 0;
+
+      // Recording data
+
+      async function refreshInfo() {
+        const response = await fetch("/history/timelapse");
+        if (!response.ok) throw new Error(`The timelapse index returned ${response.status}`);
+        info = await response.json();
+        infoAt = performance.now();
+        $("track").setAttribute("aria-valuemin", info.from ?? 0);
+        $("track").setAttribute("aria-valuemax", info.until ?? 0);
+        updateRangeLabel();
+      }
+
+      const serverNow = () => info.now + (performance.now() - infoAt) / 1000;
+      const nextSegmentAt = (after = serverNow()) => (Math.floor(after / SEGMENT) + 1) * SEGMENT;
+      const liveEnd = () => Math.max(serverNow(), info.until);
+
+      // The first recorded moment at or after `at`, or null when it hasn't been saved yet.
+      function recordedFrom(at) {
+        for (const [from, until] of info.spans) {
+          if (at < from) return from;
+          if (at < until) return at;
+        }
+        return null;
+      }
+
+      // The last recorded moment at or before `at`.
+      function recordedUntil(at) {
+        for (const [from, until] of info.spans.toReversed()) if (at >= from) return Math.min(at, until - 1);
+        return info.from;
+      }
+
+      function duration(seconds) {
+        const days = Math.floor(seconds / DAY),
+          hours = Math.floor((seconds % DAY) / HOUR),
+          minutes = Math.round((seconds % HOUR) / MINUTE);
+        if (days) return `${days} day${days === 1 ? "" : "s"}${hours ? `, ${hours} h` : ""}`;
+        if (hours) return `${hours} h${minutes ? ` ${minutes} min` : ""}`;
+        return `${minutes} min`;
+      }
+
+      function updateRangeLabel() {
+        if (!info.spans.length) return;
+        const recorded = info.spans.reduce((total, [from, until]) => total + until - from, 0);
+        $("range-label").innerHTML = `<strong>${duration(recorded)}</strong> recorded since ${format(
+          "day",
+          info.from,
+        )}, ${format("minute", info.from)} · plays in ${duration(recorded / FPS)} at 1×`;
+      }
+
+      // Board captures every 10 minutes, used to preview a moment before the video gets there.
+      let captureTimes = [];
+      const captureRanges = [],
+        captureRequests = new Map();
+
+      function knownCapture(at) {
+        if (!captureRanges.some(([low, high]) => at >= low && at < high)) return undefined;
+        let low = 0,
+          high = captureTimes.length;
+        while (low < high) {
+          const middle = (low + high) >> 1;
+          if (captureTimes[middle] <= at) low = middle + 1;
+          else high = middle;
+        }
+        return low ? captureTimes[low - 1] : null;
+      }
+
+      async function captureBefore(at) {
+        const known = knownCapture(at);
+        if (known !== undefined) return known;
+        const before = (Math.floor(at / HOUR) + 1) * HOUR;
+        if (!captureRequests.has(before))
+          captureRequests.set(
+            before,
+            fetch(`/history/captures?before=${before}`)
+              .then((response) => (response.ok ? response.json() : Promise.reject()))
+              .then((data) => {
+                captureTimes = [...new Set([...captureTimes, ...data.captures])].sort((a, b) => a - b);
+                captureRanges.push([data.next_before ?? -Infinity, before]);
+              })
+              .catch(() => captureRequests.delete(before)),
+          );
+        await captureRequests.get(before);
+        return knownCapture(at) ?? null;
+      }
+
+      // Playback. The page plays a window of the stream, from a day before the moment it
+      // opens at up to a week after it, and loads another window when you go outside it.
+
+      function parsePlaylist(text) {
+        const parsed = [];
+        let at = 0,
+          start = 0;
+        for (const line of text.split("\n")) {
+          if (line.startsWith("#EXT-X-PROGRAM-DATE-TIME:")) at = Date.parse(line.slice(25)) / 1000;
+          if (line.startsWith("#EXTINF:")) {
+            const length = parseFloat(line.slice(8));
+            parsed.push({ at, start, length });
+            start += length;
+          }
+        }
+        return parsed;
+      }
+
+      const windowStart = () => segments[0]?.at ?? Infinity;
+      const windowEnd = (list = segments) => {
+        const last = list.at(-1);
+        return last ? last.at + last.length * FPS : -Infinity;
+      };
+      const inWindow = (at) => at >= windowStart() && at < windowEnd();
+
+      function wallAt(time) {
+        const segment = segments.findLast((segment) => segment.start <= time) ?? segments[0];
+        return segment.at + (time - segment.start) * FPS;
+      }
+
+      function timeAt(at) {
+        const segment = segments.find((segment) => at < segment.at + segment.length * FPS) ?? segments.at(-1);
+        return segment.start + Math.max(0, at - segment.at) / FPS;
+      }
+
+      function loadHls() {
+        if (window.Hls) return Promise.resolve();
+        return new Promise((resolve, reject) => {
+          document.head.append(
+            Object.assign(document.createElement("script"), HLS_SCRIPT, {
+              crossOrigin: "anonymous",
+              onload: resolve,
+              onerror: reject,
+            }),
+          );
+        });
+      }
+
+      async function attach(url, time) {
+        hls?.destroy();
+        hls = null;
+        if (video.canPlayType("application/vnd.apple.mpegurl")) {
+          video.src = url;
+          return;
+        }
+        await loadHls();
+        if (!window.Hls.isSupported()) throw new Error("This browser can't play HLS");
+        hls = new window.Hls({ startPosition: time });
+        hls.on(window.Hls.Events.ERROR, (_, data) => data.fatal && showError());
+        hls.loadSource(url);
+        hls.attachMedia(video);
+      }
+
+      async function playlistFrom(from) {
+        const url = `/history/timelapse.m3u8?from=${Math.floor(from)}`;
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`The playlist returned ${response.status}`);
+        return { url, list: parsePlaylist(await response.text()) };
+      }
+
+      async function loadWindow(at) {
+        const token = ++loadToken;
+        loading = true;
+        const slow = setTimeout(() => token === loadToken && setStatus("Loading the timelapse…"), 400);
+        try {
+          let playlist = await playlistFrom(Math.max(info.from, at - DAY));
+          // Many short segments, such as after restarts, can end a window before `at`.
+          if (at >= windowEnd(playlist.list)) playlist = await playlistFrom(at);
+          if (token !== loadToken) return;
+          segments = playlist.list;
+          const time = timeAt(at),
+            ready = new Promise((resolve) => video.addEventListener("loadedmetadata", resolve, { once: true }));
+          await attach(playlist.url, time);
+          await ready;
+          if (token !== loadToken) return;
+          // Backs up EXT-X-START and startPosition for players that open elsewhere.
+          if (Math.abs(video.currentTime - time) > 0.5) video.currentTime = time;
+          video.playbackRate = rate;
+          if (wantsPlay) await video.play().catch(() => setPlaying(false));
+          setStatus("");
+        } catch {
+          if (token === loadToken) showError();
+        } finally {
+          clearTimeout(slow);
+          if (token === loadToken) loading = false;
+        }
+      }
+
+      function seek(at, backwards = false) {
+        const target = backwards ? recordedUntil(at) : recordedFrom(Math.max(info.from, at));
+        waitingForMore = false;
+        if (target == null) {
+          playhead = info.until - 1;
+          note(`That’s the newest saved moment. The next half hour is added at ${format("minute", nextSegmentAt())} UTC.`);
+        } else {
+          if (!backwards && target - at > MINUTE)
+            note(`Nothing was recorded from ${format("minute", at)} to ${format("minute", target)}, so it skipped ahead.`);
+          playhead = target;
+        }
+        if (inWindow(playhead) && !loading) video.currentTime = timeAt(playhead);
+        else loadWindow(playhead);
+        reveal(playhead);
+        saveUrl(true);
+        invalidate();
+      }
+
+      function setPlaying(play) {
+        wantsPlay = play;
+        if (play && playhead >= info.until - 2) {
+          seek(Math.max(info.from, info.until - HOUR));
+          note("Playing the newest hour again.");
+        }
+        if (play) video.play().catch(() => {});
+        else video.pause();
+        $("play").textContent = play ? "❚❚ Pause" : "▶ Play";
+        if (!play) saveUrl(true);
+      }
+
+      function setRate(next) {
+        rate = next;
+        video.defaultPlaybackRate = video.playbackRate = rate;
+        document
+          .querySelectorAll("[data-rate]")
+          .forEach((button) => button.setAttribute("aria-pressed", button.dataset.rate === String(rate)));
+        const seconds = HOUR / FPS / rate;
+        $("speed-note").textContent = `an hour takes ${seconds >= MINUTE ? `${seconds / MINUTE} min` : `${seconds} s`}`;
+      }
+
+      async function continueAfterEnd() {
+        if (windowEnd() < info.until - 1) return loadWindow(windowEnd());
+        await refreshInfo().catch(() => {});
+        if (windowEnd() < info.until - 1) return loadWindow(windowEnd());
+        wantsPlay = false;
+        $("play").textContent = "▶ Play";
+        waitingForMore = true;
+        const next = nextSegmentAt();
+        note(`You’re all caught up. The next half hour is added at ${format("minute", next)} UTC and plays on its own.`);
+        setTimeout(
+          async () => {
+            await refreshInfo().catch(() => {});
+            if (!waitingForMore || windowEnd() >= info.until - 1) return;
+            waitingForMore = false;
+            wantsPlay = true;
+            $("play").textContent = "❚❚ Pause";
+            note("");
+            loadWindow(playhead);
+          },
+          (next - serverNow() + 90) * 1000,
+        );
+      }
+
+      // Status, notes, and the address bar
+
+      function setStatus(text) {
+        $("status").textContent = text;
+      }
+
+      function showError() {
+        setStatus("This browser can’t play the timelapse. Try a recent version of Chrome, Edge, Firefox, or Safari.");
+      }
+
+      function note(text, sticky = false) {
+        clearTimeout(noteTimer);
+        $("note").textContent = text;
+        if (text && !sticky) noteTimer = setTimeout(() => ($("note").textContent = ""), 8000);
+      }
+
+      function saveUrl(now = false) {
+        if (!now && performance.now() - savedUrlAt < 5000) return;
+        savedUrlAt = performance.now();
+        history.replaceState(null, "", `?at=${Math.floor(playhead)}`);
+      }
+
+      function showMoment(at) {
+        const second = Math.floor(at);
+        if (second === shownSecond) return;
+        shownSecond = second;
+        $("clock").dateTime = new Date(second * 1000).toISOString();
+        $("date").textContent = format("long", second);
+        $("time").textContent = format("clock", second);
+        track.setAttribute("aria-valuenow", second);
+        track.setAttribute("aria-valuetext", `${format("long", second)}, ${format("clock", second)} UTC`);
+      }
+
+      // Timeline view
+
+      function bounds() {
+        const start = info.from,
+          end = liveEnd(),
+          pad = Math.max((end - start) * 0.015, MINUTE);
+        return [start - pad, end + pad];
+      }
+
+      function setView(start, end) {
+        const [min, max] = bounds(),
+          length = Math.min(Math.max(end - start, 15 * MINUTE), max - min);
+        start = Math.min(Math.max(start, min), max - length);
+        view = { start, end: start + length };
+        const [low, high] = bounds();
+        document.querySelectorAll("[data-view]").forEach((button) => {
+          const all = button.dataset.view === "all",
+            wanted = all ? high - low : Number(button.dataset.view);
+          // A range longer than the whole recording would only repeat All.
+          button.disabled = !all && wanted >= high - low;
+          button.setAttribute("aria-pressed", !button.disabled && Math.abs(length - wanted) < wanted * 0.01);
+        });
+        invalidate();
+      }
+
+      // Keeps a moment in view, paging the timeline forward like a playhead in an editor.
+      function reveal(at) {
+        const length = view.end - view.start;
+        if (at < view.start || at > view.end - length * 0.03) setView(at - length * 0.1, at + length * 0.9);
+      }
+
+      const xAt = (at, width) => ((at - view.start) / (view.end - view.start)) * width;
+      const atX = (x, width) => view.start + (x / width) * (view.end - view.start);
+
+      // Timeline drawing
+
+      function invalidate() {
+        if (frameRequested) return;
+        frameRequested = true;
+        requestAnimationFrame(frame);
+      }
+
+      function frame() {
+        frameRequested = false;
+        if (info?.spans.length) {
+          if (!video.paused && !video.seeking && segments.length && scrubAt == null) {
+            playhead = wallAt(video.currentTime);
+            if (performance.now() > followPausedUntil) reveal(playhead);
+            saveUrl();
+          }
+          showMoment(scrubAt ?? playhead);
+          draw();
+        }
+        if (!video.paused) invalidate();
+      }
+
+      let gapPattern = null,
+        livePattern = null,
+        patternRatio = 0;
+
+      function stripes(background, line, size, ratio) {
+        const tile = document.createElement("canvas");
+        tile.width = tile.height = size * ratio;
+        const paint = tile.getContext("2d");
+        paint.scale(ratio, ratio);
+        paint.fillStyle = background;
+        paint.fillRect(0, 0, size, size);
+        paint.strokeStyle = line.color;
+        paint.lineWidth = line.width;
+        for (const offset of [-size, 0, size]) {
+          paint.beginPath();
+          paint.moveTo(offset, size);
+          paint.lineTo(offset + size, 0);
+          paint.stroke();
+        }
+        const pattern = context.createPattern(tile, "repeat");
+        pattern.setTransform(new DOMMatrix().scale(1 / ratio));
+        return pattern;
+      }
+
+      function draw() {
+        const ratio = window.devicePixelRatio || 1,
+          width = canvas.clientWidth,
+          height = canvas.clientHeight;
+        if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
+          canvas.width = Math.round(width * ratio);
+          canvas.height = Math.round(height * ratio);
+        }
+        if (patternRatio !== ratio) {
+          patternRatio = ratio;
+          gapPattern = stripes(TRACK, { color: "#28352d40", width: 1 }, 5, ratio);
+          livePattern = stripes(YELLOW, { color: "#28352d55", width: 2 }, 6, ratio);
+        }
+        context.setTransform(ratio, 0, 0, ratio, 0, 0);
+        context.clearRect(0, 0, width, height);
+        context.font = FONT;
+        context.textBaseline = "alphabetic";
+        const [min, max] = bounds(),
+          now = serverNow(),
+          overviewX = (at) => ((at - min) / (max - min)) * width,
+          x = (at) => xAt(at, width);
+
+        // Overview of the whole recording, with the visible part outlined.
+        context.fillStyle = TRACK;
+        context.fillRect(0, 0, width, OVERVIEW);
+        context.fillStyle = "#28352d80";
+        for (const [from, until] of info.spans)
+          context.fillRect(overviewX(from), 0, Math.max(1, overviewX(until) - overviewX(from)), OVERVIEW);
+        context.fillStyle = YELLOW;
+        context.fillRect(overviewX(info.until), 0, Math.max(1, overviewX(now) - overviewX(info.until)), OVERVIEW);
+        const lens = [overviewX(view.start), Math.max(6, overviewX(view.end) - overviewX(view.start))];
+        context.fillStyle = "#f6e65c99";
+        context.fillRect(lens[0], 0, lens[1], OVERVIEW);
+        context.strokeStyle = INK;
+        context.lineWidth = 1.5;
+        context.strokeRect(lens[0] + 0.75, 0.75, lens[1] - 1.5, OVERVIEW - 1.5);
+
+        // Track: gaps are hatched, recordings solid, and the half hour being recorded striped yellow.
+        context.fillStyle = TRACK;
+        context.fillRect(0, TRACK_TOP, width, TRACK_HEIGHT);
+        context.fillStyle = gapPattern;
+        context.fillRect(x(info.from), TRACK_TOP, x(info.until) - x(info.from), TRACK_HEIGHT);
+        context.fillStyle = INK;
+        for (const [from, until] of info.spans) {
+          if (until < view.start || from > view.end) continue;
+          const left = Math.max(-1, x(from));
+          context.fillRect(left, TRACK_TOP, Math.max(1, Math.min(width + 1, x(until)) - left), TRACK_HEIGHT);
+        }
+        context.fillStyle = livePattern;
+        context.fillRect(x(info.until), TRACK_TOP, Math.max(2, x(now) - x(info.until)), TRACK_HEIGHT);
+
+        // Ticks: the major step leaves room for a label, the minor step divides it evenly.
+        const steps = [60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, DAY, 2 * DAY, 7 * DAY],
+          perSecond = width / (view.end - view.start),
+          major = steps.find((step) => step * perSecond >= 76) ?? steps.at(-1),
+          minor = steps.findLast((step) => step < major && major % step === 0 && step * perSecond >= 8);
+        if (minor) {
+          context.fillStyle = "#28352d4d";
+          for (let at = Math.ceil(view.start / minor) * minor; at <= view.end; at += minor)
+            context.fillRect(Math.round(x(at)), TRACK_TOP - 5, 1, 5);
+        }
+        const ticks = [];
+        for (let at = Math.ceil(view.start / major) * major; at <= view.end; at += major)
+          ticks.push({ at, left: Math.round(x(at)), midnight: at % DAY === 0 });
+        // Names the day on the left while its midnight is out of view, until the next one arrives.
+        context.font = `700 ${FONT}`;
+        const stickyWidth = context.measureText(format("day", view.start)).width + 12,
+          sticky = major < DAY && !ticks.some((tick) => tick.midnight && tick.left < stickyWidth);
+        if (sticky) {
+          context.fillStyle = INK;
+          context.fillText(format("day", view.start), 0, LABEL_Y);
+        }
+        for (const { at, left, midnight } of ticks) {
+          context.fillStyle = midnight ? INK : "#28352db3";
+          context.fillRect(left, midnight ? LABEL_Y - 12 : TRACK_TOP - 9, 1, midnight ? TRACK_TOP - LABEL_Y + 12 : 9);
+          // Day boundaries also split the track, so days read as separate blocks.
+          if (midnight) {
+            context.fillStyle = PANEL;
+            context.fillRect(left, TRACK_TOP, 1, TRACK_HEIGHT);
+          }
+          if (sticky && left < stickyWidth) continue;
+          context.font = midnight ? `700 ${FONT}` : FONT;
+          context.fillStyle = midnight ? INK : MUTED;
+          context.fillText(midnight || major >= DAY ? format("day", at) : format("minute", at), left + 4, LABEL_Y);
+        }
+        context.font = FONT;
+
+        // Hover position.
+        if (hoverAt != null && scrubAt == null) {
+          // A yellow line with a dark core reads on recordings, gaps, and the empty track.
+          const left = Math.round(x(hoverAt));
+          context.fillStyle = INK;
+          context.fillRect(left, TRACK_TOP - 8, 1, 8);
+          context.fillStyle = YELLOW;
+          context.fillRect(left - 1, TRACK_TOP, 3, TRACK_HEIGHT);
+          context.fillStyle = INK;
+          context.fillRect(left, TRACK_TOP, 1, TRACK_HEIGHT);
+        }
+
+        // Playhead, in the overview and on the track.
+        const shown = scrubAt ?? playhead;
+        context.fillStyle = INK;
+        context.fillRect(Math.round(overviewX(shown)) - 1, 0, 2, OVERVIEW);
+        const head = Math.round(x(shown));
+        if (head >= -6 && head <= width + 6) {
+          context.fillStyle = INK;
+          context.fillRect(head - 1, TRACK_TOP - 13, 2, TRACK_HEIGHT + 15);
+          context.fillStyle = YELLOW;
+          context.strokeStyle = INK;
+          context.lineWidth = 1.5;
+          context.beginPath();
+          context.moveTo(head - 7, TRACK_TOP + TRACK_HEIGHT + 2);
+          context.lineTo(head + 7, TRACK_TOP + TRACK_HEIGHT + 2);
+          context.lineTo(head + 7, TRACK_TOP + TRACK_HEIGHT + 8);
+          context.lineTo(head, TRACK_TOP + TRACK_HEIGHT - 2);
+          context.lineTo(head - 7, TRACK_TOP + TRACK_HEIGHT + 8);
+          context.closePath();
+          context.fill();
+          context.stroke();
+          context.fillStyle = YELLOW;
+          context.fillRect(head - 6, TRACK_TOP - 13, 12, 10);
+          context.strokeRect(head - 6, TRACK_TOP - 13, 12, 10);
+        }
+      }
+
+      // Hover card and scrub preview
+
+      let previewToken = 0;
+
+      async function showHover(at) {
+        hoverAt = at;
+        invalidate();
+        const card = $("hover-card"),
+          width = track.clientWidth,
+          now = serverNow();
+        if (at == null || at < info.from || at > now) return (card.hidden = true);
+        card.hidden = false;
+        card.style.left = `${Math.min(Math.max(xAt(at, width), 74), width - 74)}px`;
+        $("hover-time").textContent = `${format("day", at)} · ${format("clock", at)}`;
+        const recorded = info.spans.some(([from, until]) => at >= from && at < until),
+          detail = $("hover-detail");
+        detail.hidden = recorded;
+        detail.textContent =
+          at >= info.until
+            ? `Being recorded · added at ${format("minute", nextSegmentAt(at))}`
+            : "Not recorded · skips ahead";
+        const token = ++previewToken,
+          capture = await captureBefore(at);
+        if (token !== previewToken) return;
+        $("hover-image").hidden = capture == null;
+        if (capture != null) $("hover-image").src = `/history/images/${capture}`;
+      }
+
+      async function scrubTo(at) {
+        scrubAt = Math.min(Math.max(at, info.from), liveEnd());
+        invalidate();
+        const token = ++previewToken,
+          capture = await captureBefore(scrubAt);
+        if (token !== previewToken || scrubAt == null || capture == null) return;
+        $("scrub-preview").src = `/history/images/${capture}`;
+        $("scrub-preview").hidden = false;
+      }
+
+      function hidePreview() {
+        previewToken++;
+        $("scrub-preview").hidden = true;
+      }
+
+      // Board zoom
+
+      function applyZoom() {
+        const size = stage.clientWidth;
+        panX = Math.min(0, Math.max(size - size * zoom, panX));
+        panY = Math.min(0, Math.max(size - size * zoom, panY));
+        board.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
+        stage.style.cursor = zoom > 1 ? "grab" : "";
+        $("zoom-fit").textContent = zoom > 1 ? `${Math.round(zoom * 100)}%` : "Fit";
+      }
+
+      function zoomBy(factor, x = stage.clientWidth / 2, y = stage.clientHeight / 2) {
+        const next = Math.max(1, Math.min(32, zoom * factor));
+        panX = x - ((x - panX) * next) / zoom;
+        panY = y - ((y - panY) * next) / zoom;
+        zoom = next;
+        applyZoom();
+      }
+
+      stage.addEventListener(
+        "wheel",
+        (event) => {
+          event.preventDefault();
+          const box = stage.getBoundingClientRect();
+          zoomBy(Math.exp(-event.deltaY * 0.002), event.clientX - box.left, event.clientY - box.top);
+        },
+        { passive: false },
+      );
+      // One pointer pans; two pointers pinch to zoom around their midpoint.
+      const stagePointers = new Map();
+      stage.addEventListener("pointerdown", (event) => {
+        stage.setPointerCapture(event.pointerId);
+        stagePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      });
+      stage.addEventListener("pointermove", (event) => {
+        if (!stagePointers.has(event.pointerId)) return;
+        const before = [...stagePointers.values()];
+        stagePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        const after = [...stagePointers.values()],
+          box = stage.getBoundingClientRect(),
+          middle = (points) => ({
+            x: (points[0].x + points.at(-1).x) / 2 - box.left,
+            y: (points[0].y + points.at(-1).y) / 2 - box.top,
+          }),
+          distance = (points) => Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y),
+          from = middle(before),
+          to = middle(after);
+        panX += to.x - from.x;
+        panY += to.y - from.y;
+        if (after.length === 2) zoomBy(distance(after) / distance(before), to.x, to.y);
+        else applyZoom();
+      });
+      for (const type of ["pointerup", "pointercancel"])
+        stage.addEventListener(type, (event) => stagePointers.delete(event.pointerId));
+
+      // Timeline input: drag to scrub, drag the overview to move, wheel or pinch to zoom.
+
+      const trackPointers = new Map();
+      let gesture = null;
+
+      function local(event) {
+        const box = canvas.getBoundingClientRect();
+        return { x: event.clientX - box.left, y: event.clientY - box.top, width: box.width };
+      }
+
+      function moveOverview(x, width) {
+        const [min, max] = bounds(),
+          center = min + (x / width) * (max - min),
+          length = view.end - view.start;
+        followPausedUntil = performance.now() + 8000;
+        setView(center - length / 2, center + length / 2);
+      }
+
+      track.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0 || !info?.spans.length) return;
+        track.setPointerCapture(event.pointerId);
+        trackPointers.set(event.pointerId, event.clientX);
+        const { x, y, width } = local(event);
+        if (trackPointers.size === 2) {
+          gesture = "pinch";
+          scrubAt = null;
+          hidePreview();
+          return;
+        }
+        gesture = y < OVERVIEW + 8 ? "overview" : "scrub";
+        $("hover-card").hidden = true;
+        if (gesture === "overview") moveOverview(x, width);
+        else scrubTo(atX(x, width));
+      });
+
+      track.addEventListener("pointermove", (event) => {
+        const { x, y, width } = local(event);
+        if (!trackPointers.has(event.pointerId)) {
+          if (event.pointerType === "mouse" && info?.spans.length)
+            showHover(y < OVERVIEW + 8 ? null : atX(x, width));
+          return;
+        }
+        if (gesture === "pinch" && trackPointers.size === 2) {
+          const box = canvas.getBoundingClientRect(),
+            before = [...trackPointers.values()];
+          trackPointers.set(event.pointerId, event.clientX);
+          const after = [...trackPointers.values()],
+            middle = (points) => (points[0] + points[1]) / 2 - box.left,
+            spread = (points) => Math.max(20, Math.abs(points[0] - points[1])),
+            anchor = atX(middle(before), width),
+            length = ((view.end - view.start) * spread(before)) / spread(after),
+            start = anchor - (middle(after) / width) * length;
+          followPausedUntil = performance.now() + 8000;
+          setView(start, start + length);
+        } else if (gesture === "overview") moveOverview(x, width);
+        else if (gesture === "scrub") scrubTo(atX(x, width));
+      });
+
+      function endPointer(event) {
+        if (!trackPointers.delete(event.pointerId)) return;
+        if (gesture === "scrub" && scrubAt != null && event.type === "pointerup") {
+          const at = scrubAt;
+          scrubAt = null;
+          seek(at);
+          // Keeps the capture up until the video shows the new moment.
+          video.addEventListener("seeked", hidePreview, { once: true });
+          setTimeout(hidePreview, 4000);
+        } else if (gesture === "scrub") {
+          scrubAt = null;
+          hidePreview();
+        }
+        if (!trackPointers.size) gesture = null;
+        invalidate();
+      }
+      track.addEventListener("pointerup", endPointer);
+      track.addEventListener("pointercancel", endPointer);
+      track.addEventListener("pointerleave", () => showHover(null));
+
+      track.addEventListener(
+        "wheel",
+        (event) => {
+          if (!info?.spans.length) return;
+          event.preventDefault();
+          const { x, width } = local(event),
+            length = view.end - view.start;
+          followPausedUntil = performance.now() + 8000;
+          if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+            const shift = (event.deltaX / width) * length;
+            return setView(view.start + shift, view.end + shift);
+          }
+          const anchor = atX(x, width),
+            next = length * Math.exp(event.deltaY * (event.ctrlKey ? 0.01 : 0.0025)),
+            start = anchor - (x / width) * next;
+          setView(start, start + next);
+        },
+        { passive: false },
+      );
+
+      document.querySelectorAll("[data-view]").forEach((button) =>
+        button.addEventListener("click", () => {
+          if (button.dataset.view === "all") return setView(...bounds());
+          const length = Number(button.dataset.view);
+          setView(playhead - length * 0.3, playhead + length * 0.7);
+        }),
+      );
+
+      // Controls and keyboard
+
+      const togglePlay = () => setPlaying(!wantsPlay);
+      const changeRate = (step) => setRate(RATES[Math.min(Math.max(RATES.indexOf(rate) + step, 0), RATES.length - 1)]);
+      function stepSecond(step) {
+        setPlaying(false);
+        seek(playhead + step, step < 0);
+      }
+
+      $("play").addEventListener("click", togglePlay);
+      $("back").addEventListener("click", () => seek(playhead - SKIP, true));
+      $("forward").addEventListener("click", () => seek(playhead + SKIP));
+      document
+        .querySelectorAll("[data-rate]")
+        .forEach((button) => button.addEventListener("click", () => setRate(Number(button.dataset.rate))));
+      $("zoom-in").addEventListener("click", () => zoomBy(2));
+      $("zoom-out").addEventListener("click", () => zoomBy(0.5));
+      $("zoom-fit").addEventListener("click", () => zoomBy(1 / zoom));
+      $("copy-link").addEventListener("click", async () => {
+        const url = `${location.origin}/timelapse?at=${Math.floor(playhead)}`;
+        try {
+          await navigator.clipboard.writeText(url);
+          note(`Copied a link to ${format("minute", playhead)} UTC on ${format("day", playhead)}.`);
+        } catch {
+          note(url, true);
+        }
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (event.metaKey || event.ctrlKey || event.altKey || !info?.spans.length) return;
+        if (event.target.closest("input, textarea, select")) return;
+        if (event.target.closest("button, a") && (event.key === " " || event.key === "Enter")) return;
+        const onTrack = event.target === track,
+          jump = event.shiftKey ? HOUR : SKIP;
+        const actions = {
+          " ": togglePlay,
+          k: togglePlay,
+          ArrowLeft: () => seek(playhead - jump, true),
+          ArrowRight: () => seek(playhead + jump),
+          ",": () => stepSecond(-1),
+          ".": () => stepSecond(1),
+          "[": () => changeRate(-1),
+          "]": () => changeRate(1),
+          "+": () => zoomBy(2),
+          "=": () => zoomBy(2),
+          "-": () => zoomBy(0.5),
+          0: () => zoomBy(1 / zoom),
+          PageUp: () => seek(playhead - DAY, true),
+          PageDown: () => seek(playhead + DAY),
+          Home: () => seek(info.from),
+          End: () => seek(Math.max(info.from, info.until - HOUR)),
+          ...(onTrack && {
+            ArrowDown: () => seek(playhead - jump, true),
+            ArrowUp: () => seek(playhead + jump),
+          }),
+        };
+        if (!actions[event.key]) return;
+        event.preventDefault();
+        actions[event.key]();
+      });
+
+      video.addEventListener("playing", () => {
+        setStatus("");
+        invalidate();
+      });
+      video.addEventListener("play", invalidate);
+      video.addEventListener("seeked", invalidate);
+      video.addEventListener("ended", continueAfterEnd);
+      video.addEventListener("error", () => video.getAttribute("src") && showError());
+      new ResizeObserver(() => {
+        applyZoom();
+        invalidate();
+      }).observe(document.body);
+      // The striped half hour grows with the clock, and new segments arrive every half hour.
+      setInterval(invalidate, 15000);
+      setInterval(() => refreshInfo().then(invalidate, () => {}), 5 * 60 * 1000);
+
+      async function start() {
+        try {
+          await refreshInfo();
+        } catch {
+          return setStatus("Couldn’t load the timelapse. Reload the page to try again.");
+        }
+        if (!info.spans.length) {
+          $("screen").hidden = $("timeline-section").hidden = true;
+          $("empty").hidden = false;
+          const next = nextSegmentAt();
+          $("empty-text").textContent = `The first half hour is still being recorded. It shows up here at ${format("minute", next)} UTC.`;
+          return setTimeout(() => location.reload(), (next - serverNow() + 90) * 1000);
+        }
+        setRate(1);
+        const requested = Number(new URLSearchParams(location.search).get("at")) || null;
+        let at = requested ?? Math.max(info.from, info.until - DAY);
+        if (requested != null && requested >= info.until) {
+          at = Math.max(info.from, info.until - HOUR);
+          note(
+            `That moment hasn’t been saved yet: each half hour is added once it ends, next at ${format("minute", nextSegmentAt())} UTC. Here’s the newest hour.`,
+            true,
+          );
+        } else if (requested != null && requested < info.from) {
+          at = info.from;
+          note(
+            `The timelapse starts on ${format("long", info.from)} at ${format("minute", info.from)} UTC. Earlier moments are in the board history.`,
+            true,
+          );
+        }
+        playhead = recordedFrom(at) ?? info.until - 1;
+        const [min, max] = bounds();
+        if (max - min <= 1.5 * DAY) setView(min, max);
+        else setView(playhead - DAY * 0.3, playhead + DAY * 0.7);
+        showMoment(playhead);
+        loadWindow(playhead);
+      }
+
+      start();
+    </script>
+  </body>
+</html>

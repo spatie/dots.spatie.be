@@ -104,12 +104,19 @@ impl CanvasTimelapse {
         self.state.lock().await.finish().await
     }
 
-    /// The first and last second the saved stream covers.
-    pub async fn span(&self) -> Option<(i64, i64)> {
+    /// The stretches of time the saved stream covers, joining segments that follow each other
+    /// within a minute, so only real interruptions such as restarts show up as gaps.
+    pub async fn spans(&self) -> Vec<(i64, i64)> {
         let state = self.state.lock().await;
-        let first = state.segments.first()?;
-        let last = state.segments.last()?;
-        Some((first.0, last.0 + i64::from(last.1)))
+        let mut spans: Vec<(i64, i64)> = Vec::new();
+        for &Segment(started_at, frames, ..) in &state.segments {
+            let ends_at = started_at + i64::from(frames);
+            match spans.last_mut() {
+                Some(span) if started_at - span.1 <= 60 => span.1 = ends_at,
+                _ => spans.push((started_at, ends_at)),
+            }
+        }
+        spans
     }
 
     /// An HLS playlist of the stream so far, starting at the segment that shows `from`. It is

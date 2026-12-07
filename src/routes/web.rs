@@ -8,6 +8,7 @@ pub fn routes(route: &mut Router) {
     route.get("/ws/rgb", canvas_connections::show);
     route.get("/history", canvas_history::index);
     route.get("/history/captures", canvas_captures::index);
+    route.get("/timelapse", canvas_timelapse::show);
     route.get("/history/timelapse", canvas_timelapse::index);
     route.get("/history/timelapse.m3u8", canvas_timelapse::playlist);
 }
