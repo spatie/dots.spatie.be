@@ -6,13 +6,13 @@
     <meta name="theme-color" content="#f6e65c" />
     <meta
       name="description"
-      content="Watch the Dots canvas grow, one frame per second, across every day it has been recorded."
+      content="Watch the shared Dots canvas grow, one second at a time."
     />
     <title>Timelapse · Dots</title>
     <link rel="canonical" href="https://dots.spatie.be/timelapse" />
     <link rel="icon" href="/favicon.ico" />
     <meta property="og:title" content="Timelapse · Dots" />
-    <meta property="og:description" content="The shared pixel canvas, one frame per second." />
+    <meta property="og:description" content="The shared pixel canvas, recorded once a second." />
     <meta property="og:image" content="https://dots.spatie.be/og-image.jpg" />
     <meta property="og:url" content="https://dots.spatie.be/timelapse" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -584,7 +584,7 @@
         </div>
         <div class="panel">
           <div>
-            <p class="eyebrow">Timelapse · one frame per second</p>
+            <p class="eyebrow">Timelapse · recorded once a second</p>
             <time id="clock"
               ><span id="date">&nbsp;</span
               ><span class="clock-line"
@@ -610,7 +610,7 @@
             </div>
           </div>
           <div class="field">
-            <span class="field-label" id="zoom-label">Board zoom <span>scroll, drag or pinch</span></span>
+            <span class="field-label" id="zoom-label">Board zoom</span>
             <div class="controls-group" role="group" aria-labelledby="zoom-label">
               <button id="zoom-out" type="button" aria-label="Zoom out">−</button
               ><button id="zoom-fit" type="button" aria-label="Fit board">Fit</button
@@ -652,7 +652,7 @@
       <div class="notice" id="empty" hidden>
         <h1>The timelapse is warming up</h1>
         <p id="empty-text">
-          The first 10 minutes are still being recorded. They show up here as soon as they’re saved.
+          The first few minutes are still being recorded. They show up here as soon as they’re saved.
         </p>
         <a class="action" href="/history">Browse the board history</a>
       </div>
@@ -911,7 +911,7 @@
         waitingForMore = false;
         if (target == null) {
           playhead = info.until - 1;
-          note(`That’s the newest saved moment. The next 10 minutes are added at ${format("minute", nextSegmentAt())} UTC.`);
+          note(`That’s the newest saved moment. More is added at ${format("minute", nextSegmentAt())} UTC.`);
         } else {
           if (!backwards && target - at > MINUTE)
             note(`Nothing was recorded from ${format("minute", at)} to ${format("minute", target)}, so it skipped ahead.`);
@@ -954,7 +954,7 @@
         $("play").textContent = "▶ Play";
         waitingForMore = true;
         const next = nextSegmentAt();
-        note(`You’re all caught up. The next 10 minutes are added at ${format("minute", next)} UTC and plays on its own.`);
+        note(`You’re all caught up. More is added at ${format("minute", next)} UTC and plays automatically.`);
         setTimeout(
           async () => {
             await refreshInfo().catch(() => {});
@@ -1083,7 +1083,7 @@
         context.fillStyle = INK;
         context.fillRect(trackStart, TRACK_TOP, Math.min(trackEnd, x(shown)) - trackStart, TRACK_HEIGHT);
 
-        // The 10 minutes being recorded are sketched in until it's saved.
+        // The minutes being recorded are sketched in until they're saved.
         if (liveEnd > liveStart) {
           context.save();
           context.beginPath();
@@ -1132,9 +1132,11 @@
             context.fillRect(left, TRACK_TOP, 1, TRACK_HEIGHT);
           }
           if (sticky && left < stickyWidth) continue;
+          const label = midnight || major >= DAY ? format("day", at) : format("minute", at);
           context.font = midnight ? `700 ${FONT}` : FONT;
+          if (left + 4 + context.measureText(label).width > width) continue;
           context.fillStyle = midnight ? INK : MUTED;
-          context.fillText(midnight || major >= DAY ? format("day", at) : format("minute", at), left + 4, LABEL_Y);
+          context.fillText(label, left + 4, LABEL_Y);
         }
         context.font = FONT;
 
@@ -1445,7 +1447,7 @@
           $("screen").hidden = $("timeline-section").hidden = true;
           $("empty").hidden = false;
           const next = nextSegmentAt();
-          $("empty-text").textContent = `The first 10 minutes are still being recorded. They show up here at ${format("minute", next)} UTC.`;
+          $("empty-text").textContent = `The first few minutes are still being recorded. They show up here at ${format("minute", next)} UTC.`;
           return setTimeout(() => location.reload(), (next - serverNow() + 90) * 1000);
         }
         setRate(1);
@@ -1454,7 +1456,7 @@
         if (requested != null && requested >= info.until) {
           at = Math.max(info.from, info.until - HOUR);
           note(
-            `That moment hasn’t been saved yet: every 10 minutes are added once they end, next at ${format("minute", nextSegmentAt())} UTC. Here’s the newest hour.`,
+            `That moment isn’t in the timelapse yet. New footage is added every 10 minutes, next at ${format("minute", nextSegmentAt())} UTC. Here’s the newest hour for now.`,
             true,
           );
         } else if (requested != null && requested < info.from) {

@@ -1,5 +1,6 @@
 use std::{fmt::Write, process::Stdio};
 
+use futures_util::TryStreamExt;
 use laravel::{config::filesystems::LocalDisk, storage, time::Timestamp};
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -12,7 +13,8 @@ use super::canvas::{Canvas, SIZE};
 
 const SEGMENT_SECONDS: i64 = 600;
 const PLAYBACK_FPS: u32 = 30;
-const INDEX: &str = "timelapse/index-v1.json";
+// Version 1 listed 4:4:4 segments, which Firefox can't play; `upgrade` re-encodes them into this one.
+const INDEX: &str = "timelapse/index-v2.json";
 const PATH_FORMAT: &str = "timelapse/%Y-%m-%d/%H-%M-%S.mp4";
 // Two days of segments keeps playlists small however long the archive grows.
 const PLAYLIST_SEGMENTS: usize = 2 * 144;
@@ -42,11 +44,7 @@ struct Segment(i64, u32, u64, u64);
 
 impl CanvasTimelapse {
     pub async fn load() -> laravel::Result<Self> {
-        let segments = match storage::json::<Vec<Segment>>(INDEX).await {
-            Ok(segments) => segments,
-            Err(error) if error.is::<storage::NotFound>() => Vec::new(),
-            Err(error) => return Err(error),
-        };
+        let segments = stored_segments().await?;
         Ok(Self {
             state: Mutex::new(State {
                 recording: None,
@@ -99,6 +97,64 @@ impl CanvasTimelapse {
         saved
     }
 
+    /// Re-encodes and indexes segment files the index doesn't list: 4:4:4 files from before
+    /// version 2, and segments a server that a deploy replaced saved after this one loaded.
+    pub async fn upgrade(&self) -> laravel::Result<()> {
+        let known = {
+            let mut state = self.state.lock().await;
+            for segment in stored_segments().await? {
+                state.add(segment);
+            }
+            state.segments.iter().map(|segment| segment.0).collect::<Vec<_>>()
+        };
+        // Leaves recent files to the server that is still saving and indexing them.
+        let settled = laravel::now().timestamp().as_second() - 2 * SEGMENT_SECONDS;
+        let mut files: Vec<(i64, String)> = storage::all_files("timelapse")?
+            .try_collect::<Vec<_>>()
+            .await?
+            .into_iter()
+            .filter_map(|path| Some((started_at(&path)?, path)))
+            .filter(|&(at, _)| at < settled && known.binary_search(&at).is_err())
+            .collect();
+        files.sort();
+
+        let temp = storage::build(LocalDisk::new(std::env::temp_dir()))?;
+        for (started_at, path) in files {
+            let (source, output) = (format!("source-{}", file_name(started_at)), file_name(started_at));
+            storage::default_disk()?.copy_to_disk_as(&temp, &path, &source).await?;
+            let transcoded = encode(
+                Command::new("ffmpeg")
+                    .args(["-loglevel", "error", "-y", "-threads", "1", "-i"])
+                    .arg(std::env::temp_dir().join(&source)),
+            )
+            .args(["-progress", "pipe:1", "-nostats"])
+            .arg(std::env::temp_dir().join(&output))
+            .stdin(Stdio::null())
+            .kill_on_drop(true)
+            .output()
+            .await;
+            temp.delete(&source).await?;
+            let transcoded = transcoded?;
+            let frames = String::from_utf8_lossy(&transcoded.stdout)
+                .lines()
+                .filter_map(|line| line.strip_prefix("frame=")?.trim().parse::<u32>().ok())
+                .next_back()
+                .filter(|&frames| transcoded.status.success() && frames > 0);
+            let Some(frames) = frames else {
+                let _ = temp.delete(&output).await;
+                tracing::error!(started_at, "FFmpeg failed to re-encode a timelapse segment");
+                continue;
+            };
+            let (init, size) = inspect(&output).await?;
+            temp.move_to_disk_as(&storage::default_disk()?, &output, &path).await?;
+            let mut state = self.state.lock().await;
+            state.add(Segment(started_at, frames, init, size));
+            state.write_index().await?;
+            tracing::info!(started_at, frames, "Re-encoded canvas timelapse segment");
+        }
+        Ok(())
+    }
+
     /// Saves the segment recorded so far, such as before the server stops.
     pub async fn finish(&self) -> laravel::Result<()> {
         self.state.lock().await.finish().await
@@ -143,7 +199,7 @@ impl CanvasTimelapse {
             "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:{target}\n#EXT-X-MEDIA-SEQUENCE:{start}\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-START:TIME-OFFSET={offset:.3},PRECISE=YES\n"
         );
         for (index, &Segment(started_at, frames, init, size)) in state.segments[start..end].iter().enumerate() {
-            let uri = format!("/history/timelapse/segments/{started_at}");
+            let uri = format!("/history/timelapse/v2/segments/{started_at}");
             // Each segment comes from its own encoder, with its own initialization and timestamps.
             if index > 0 {
                 playlist.push_str("#EXT-X-DISCONTINUITY\n");
@@ -190,16 +246,7 @@ impl State {
         }
 
         while let Some(&(started_at, frames)) = self.unsaved.first() {
-            let file = std::env::temp_dir().join(file_name(started_at));
-            let size = tokio::fs::metadata(&file).await?.len();
-            let mut header = Vec::new();
-            tokio::fs::File::open(&file)
-                .await?
-                .take(64 * 1024)
-                .read_to_end(&mut header)
-                .await?;
-            let init =
-                init_length(&header).ok_or_else(|| laravel::abort_with(500, "Timelapse segment has no moov box"))?;
+            let (init, size) = inspect(&file_name(started_at)).await?;
             // Streams the file instead of holding a busy segment's megabytes in memory.
             storage::build(LocalDisk::new(std::env::temp_dir()))?
                 .move_to_disk_as(
@@ -209,16 +256,54 @@ impl State {
                 )
                 .await?;
             self.unsaved.remove(0);
-            self.segments.push(Segment(started_at, frames, init, size));
+            self.add(Segment(started_at, frames, init, size));
             self.index_dirty = true;
             tracing::info!(started_at, frames, "Saved canvas timelapse segment");
         }
         if self.index_dirty {
-            storage::put(INDEX, serde_json::to_vec(&self.segments)?).await?;
-            self.index_dirty = false;
+            self.write_index().await?;
         }
         Ok(())
     }
+
+    fn add(&mut self, segment: Segment) {
+        if let Err(at) = self.segments.binary_search_by_key(&segment.0, |segment| segment.0) {
+            self.segments.insert(at, segment);
+        }
+    }
+
+    /// Writes the index, keeping segments other servers saved, such as the one a deploy replaces
+    /// while both run.
+    async fn write_index(&mut self) -> laravel::Result<()> {
+        for segment in stored_segments().await? {
+            self.add(segment);
+        }
+        storage::put(INDEX, serde_json::to_vec(&self.segments)?).await?;
+        self.index_dirty = false;
+        Ok(())
+    }
+}
+
+async fn stored_segments() -> laravel::Result<Vec<Segment>> {
+    match storage::json::<Vec<Segment>>(INDEX).await {
+        Ok(segments) => Ok(segments),
+        Err(error) if error.is::<storage::NotFound>() => Ok(Vec::new()),
+        Err(error) => Err(error),
+    }
+}
+
+/// The initialization length and size of a finished segment in the temporary directory.
+async fn inspect(name: &str) -> laravel::Result<(u64, u64)> {
+    let file = std::env::temp_dir().join(name);
+    let size = tokio::fs::metadata(&file).await?.len();
+    let mut header = Vec::new();
+    tokio::fs::File::open(&file)
+        .await?
+        .take(64 * 1024)
+        .read_to_end(&mut header)
+        .await?;
+    let init = init_length(&header).ok_or_else(|| laravel::abort_with(500, "Timelapse segment has no moov box"))?;
+    Ok((init, size))
 }
 
 /// The end of the `moov` box, which closes a fragmented MP4's initialization section.
@@ -239,7 +324,8 @@ fn init_length(header: &[u8]) -> Option<u64> {
 
 fn start(started_at: i64) -> laravel::Result<Recording> {
     let size = format!("{SIZE}x{SIZE}");
-    let encoder = Command::new("ffmpeg")
+    let mut command = Command::new("ffmpeg");
+    command
         .args([
             "-loglevel",
             "error",
@@ -251,32 +337,8 @@ fn start(started_at: i64) -> laravel::Result<Recording> {
             "-s",
             &size,
         ])
-        .args([
-            "-r",
-            &PLAYBACK_FPS.to_string(),
-            "-i",
-            "-",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-        ])
-        // 4:4:4 keeps single-pixel colors sharp; a keyframe every 10 minutes lets players start at
-        // any capture without decoding long stretches first.
-        .args([
-            "-tune",
-            "zerolatency",
-            "-crf",
-            "20",
-            "-pix_fmt",
-            "yuv444p",
-            "-g",
-            "600",
-            "-threads",
-            "1",
-        ])
-        // Fragmented MP4, so HLS players stream each segment as part of one timeline.
-        .args(["-movflags", "+frag_keyframe+empty_moov+default_base_moof"])
+        .args(["-r", &PLAYBACK_FPS.to_string(), "-i", "-"]);
+    let encoder = encode(&mut command)
         .arg(std::env::temp_dir().join(file_name(started_at)))
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -287,6 +349,35 @@ fn start(started_at: i64) -> laravel::Result<Recording> {
         frames: 0,
         encoder,
     })
+}
+
+/// Adds the output options every segment shares.
+fn encode(command: &mut Command) -> &mut Command {
+    command
+        .args([
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-tune",
+            "zerolatency",
+            "-crf",
+            "20",
+        ])
+        // 4:2:0 plays in every browser, Firefox included; a keyframe every 10 minutes lets
+        // players start at any capture without decoding long stretches first.
+        .args(["-pix_fmt", "yuv420p", "-g", "600", "-threads", "1"])
+        // Fragmented MP4, so HLS players stream each segment as part of one timeline.
+        .args(["-movflags", "+frag_keyframe+empty_moov+default_base_moof"])
+}
+
+/// The start time in a segment's storage path, such as `timelapse/2026-12-07/13-30-00.mp4`.
+fn started_at(path: &str) -> Option<i64> {
+    let (date, time) = path.strip_prefix("timelapse/")?.strip_suffix(".mp4")?.split_once('/')?;
+    let at = format!("{date}T{}Z", time.replace('-', ":"))
+        .parse::<Timestamp>()
+        .ok()?;
+    Some(at.as_second())
 }
 
 fn file_name(started_at: i64) -> String {

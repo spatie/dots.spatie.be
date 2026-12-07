@@ -16,5 +16,5 @@ pub fn routes(route: &mut Router) {
 // Immutable files without session cookies, so the edge can cache them.
 pub fn files(route: &mut Router) {
     route.get("/history/images/{captured_at}", canvas_captures::show);
-    route.get("/history/timelapse/segments/{started_at}", canvas_timelapse::segment);
+    route.get("/history/timelapse/v2/segments/{started_at}", canvas_timelapse::segment);
 }
