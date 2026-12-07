@@ -342,19 +342,6 @@
         text-decoration: underline;
         text-underline-offset: 4px;
       }
-      .keys {
-        margin: 0 0 0 auto;
-        font-size: 10px;
-        line-height: 2;
-        color: var(--muted);
-      }
-      kbd {
-        font: inherit;
-        padding: 1px 5px;
-        border: 1px solid var(--border);
-        background: var(--paper);
-        color: var(--ink);
-      }
       .timeline {
         padding: 12px 16px 10px;
         border: 1px solid var(--border);
@@ -420,36 +407,6 @@
         image-rendering: pixelated;
         background: white;
         box-shadow: 0 0 0 1px #28352d20;
-      }
-      #hover-detail {
-        color: var(--muted);
-      }
-      .legend {
-        align-items: center;
-        display: flex;
-        flex-wrap: wrap;
-        gap: 2px 18px;
-        margin-top: 6px;
-        font-size: 10px;
-        color: var(--muted);
-      }
-      .legend .key::before {
-        content: "";
-        display: inline-block;
-        width: 18px;
-        height: 8px;
-        margin-right: 6px;
-        vertical-align: -1px;
-        border: 1px solid #28352d40;
-      }
-      .legend .recorded::before {
-        background: var(--ink);
-      }
-      .legend .gap::before {
-        background: repeating-linear-gradient(135deg, #28352d40 0 1px, #e9e7da 1px 5px);
-      }
-      .legend .live::before {
-        background: repeating-linear-gradient(135deg, #28352d55 0 2px, var(--yellow) 2px 6px);
       }
       .notice {
         grid-row: 1 / -1;
@@ -583,9 +540,6 @@
         #time {
           font-size: 38px;
         }
-        .keys {
-          display: none;
-        }
       }
     </style>
   </head>
@@ -692,18 +646,7 @@
           <div id="hover-card" hidden>
             <img id="hover-image" width="132" height="132" alt="" hidden />
             <time id="hover-time"></time>
-            <span id="hover-detail" hidden></span>
           </div>
-        </div>
-        <div class="legend">
-          <span class="key recorded" aria-hidden="true">Recorded</span
-          ><span class="key gap" aria-hidden="true">No recording</span
-          ><span class="key live" aria-hidden="true">Recording now, added every half hour</span>
-          <p class="keys">
-            <kbd>Space</kbd> play · <kbd>←</kbd><kbd>→</kbd> 10 min · <kbd>⇧</kbd> 1 hour ·
-            <kbd>,</kbd><kbd>.</kbd> one second · <kbd>[</kbd><kbd>]</kbd> speed ·
-            <kbd>+</kbd><kbd>−</kbd> zoom
-          </p>
         </div>
       </section>
       <div class="notice" id="empty" hidden>
@@ -796,7 +739,6 @@
 
       const serverNow = () => info.now + (performance.now() - infoAt) / 1000;
       const nextSegmentAt = (after = serverNow()) => (Math.floor(after / SEGMENT) + 1) * SEGMENT;
-      const liveEnd = () => Math.max(serverNow(), info.until);
 
       // The first recorded moment at or after `at`, or null when it hasn't been saved yet.
       function recordedFrom(at) {
@@ -1065,7 +1007,7 @@
 
       function bounds() {
         const start = info.from,
-          end = liveEnd(),
+          end = Math.max(serverNow(), info.until),
           pad = Math.max((end - start) * 0.015, MINUTE);
         return [start - pad, end + pad];
       }
@@ -1117,30 +1059,6 @@
         if (!video.paused) invalidate();
       }
 
-      let gapPattern = null,
-        livePattern = null,
-        patternRatio = 0;
-
-      function stripes(background, line, size, ratio) {
-        const tile = document.createElement("canvas");
-        tile.width = tile.height = size * ratio;
-        const paint = tile.getContext("2d");
-        paint.scale(ratio, ratio);
-        paint.fillStyle = background;
-        paint.fillRect(0, 0, size, size);
-        paint.strokeStyle = line.color;
-        paint.lineWidth = line.width;
-        for (const offset of [-size, 0, size]) {
-          paint.beginPath();
-          paint.moveTo(offset, size);
-          paint.lineTo(offset + size, 0);
-          paint.stroke();
-        }
-        const pattern = context.createPattern(tile, "repeat");
-        pattern.setTransform(new DOMMatrix().scale(1 / ratio));
-        return pattern;
-      }
-
       function draw() {
         const ratio = window.devicePixelRatio || 1,
           width = canvas.clientWidth,
@@ -1149,28 +1067,20 @@
           canvas.width = Math.round(width * ratio);
           canvas.height = Math.round(height * ratio);
         }
-        if (patternRatio !== ratio) {
-          patternRatio = ratio;
-          gapPattern = stripes(TRACK, { color: "#28352d40", width: 1 }, 5, ratio);
-          livePattern = stripes(YELLOW, { color: "#28352d55", width: 2 }, 6, ratio);
-        }
         context.setTransform(ratio, 0, 0, ratio, 0, 0);
         context.clearRect(0, 0, width, height);
         context.font = FONT;
         context.textBaseline = "alphabetic";
         const [min, max] = bounds(),
-          now = serverNow(),
+          shown = scrubAt ?? playhead,
           overviewX = (at) => ((at - min) / (max - min)) * width,
-          x = (at) => xAt(at, width);
+          x = (at) => xAt(at, width),
+          liveStart = x(info.until),
+          liveEnd = Math.min(width, x(Math.max(serverNow(), info.until)));
 
         // Overview of the whole recording, with the visible part outlined.
         context.fillStyle = TRACK;
-        context.fillRect(0, 0, width, OVERVIEW);
-        context.fillStyle = "#28352d80";
-        for (const [from, until] of info.spans)
-          context.fillRect(overviewX(from), 0, Math.max(1, overviewX(until) - overviewX(from)), OVERVIEW);
-        context.fillStyle = YELLOW;
-        context.fillRect(overviewX(info.until), 0, Math.max(1, overviewX(now) - overviewX(info.until)), OVERVIEW);
+        context.fillRect(overviewX(info.from), 0, overviewX(info.until) - overviewX(info.from), OVERVIEW);
         const lens = [overviewX(view.start), Math.max(6, overviewX(view.end) - overviewX(view.start))];
         context.fillStyle = "#f6e65c99";
         context.fillRect(lens[0], 0, lens[1], OVERVIEW);
@@ -1178,19 +1088,32 @@
         context.lineWidth = 1.5;
         context.strokeRect(lens[0] + 0.75, 0.75, lens[1] - 1.5, OVERVIEW - 1.5);
 
-        // Track: gaps are hatched, recordings solid, and the half hour being recorded striped yellow.
+        // Track: filled up to the playhead, like a progress bar.
+        const trackStart = Math.max(0, x(info.from)),
+          trackEnd = Math.min(width, x(info.until));
         context.fillStyle = TRACK;
-        context.fillRect(0, TRACK_TOP, width, TRACK_HEIGHT);
-        context.fillStyle = gapPattern;
-        context.fillRect(x(info.from), TRACK_TOP, x(info.until) - x(info.from), TRACK_HEIGHT);
+        context.fillRect(trackStart, TRACK_TOP, trackEnd - trackStart, TRACK_HEIGHT);
         context.fillStyle = INK;
-        for (const [from, until] of info.spans) {
-          if (until < view.start || from > view.end) continue;
-          const left = Math.max(-1, x(from));
-          context.fillRect(left, TRACK_TOP, Math.max(1, Math.min(width + 1, x(until)) - left), TRACK_HEIGHT);
+        context.fillRect(trackStart, TRACK_TOP, Math.min(trackEnd, x(shown)) - trackStart, TRACK_HEIGHT);
+
+        // The half hour being recorded is sketched in until it's saved.
+        if (liveEnd > liveStart) {
+          context.save();
+          context.beginPath();
+          context.rect(liveStart, TRACK_TOP, liveEnd - liveStart, TRACK_HEIGHT);
+          context.clip();
+          context.fillStyle = "#f6e65c80";
+          context.fillRect(liveStart, TRACK_TOP, liveEnd - liveStart, TRACK_HEIGHT);
+          context.strokeStyle = "#28352d73";
+          context.lineWidth = 1;
+          context.beginPath();
+          for (let left = liveStart - TRACK_HEIGHT; left < liveEnd; left += 6) {
+            context.moveTo(left, TRACK_TOP + TRACK_HEIGHT);
+            context.lineTo(left + TRACK_HEIGHT, TRACK_TOP);
+          }
+          context.stroke();
+          context.restore();
         }
-        context.fillStyle = livePattern;
-        context.fillRect(x(info.until), TRACK_TOP, Math.max(2, x(now) - x(info.until)), TRACK_HEIGHT);
 
         // Ticks: the major step leaves room for a label, the minor step divides it evenly.
         const steps = [60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, DAY, 2 * DAY, 7 * DAY],
@@ -1241,7 +1164,6 @@
         }
 
         // Playhead, in the overview and on the track.
-        const shown = scrubAt ?? playhead;
         context.fillStyle = INK;
         context.fillRect(Math.round(overviewX(shown)) - 1, 0, 2, OVERVIEW);
         const head = Math.round(x(shown));
@@ -1274,19 +1196,11 @@
         hoverAt = at;
         invalidate();
         const card = $("hover-card"),
-          width = track.clientWidth,
-          now = serverNow();
-        if (at == null || at < info.from || at > now) return (card.hidden = true);
+          width = track.clientWidth;
+        if (at == null || at < info.from || at > info.until) return (card.hidden = true);
         card.hidden = false;
         card.style.left = `${Math.min(Math.max(xAt(at, width), 74), width - 74)}px`;
         $("hover-time").textContent = `${format("day", at)} · ${format("clock", at)}`;
-        const recorded = info.spans.some(([from, until]) => at >= from && at < until),
-          detail = $("hover-detail");
-        detail.hidden = recorded;
-        detail.textContent =
-          at >= info.until
-            ? `Being recorded · added at ${format("minute", nextSegmentAt(at))}`
-            : "Not recorded · skips ahead";
         const token = ++previewToken,
           capture = await captureBefore(at);
         if (token !== previewToken) return;
@@ -1295,7 +1209,7 @@
       }
 
       async function scrubTo(at) {
-        scrubAt = Math.min(Math.max(at, info.from), liveEnd());
+        scrubAt = Math.min(Math.max(at, info.from), info.until);
         invalidate();
         const token = ++previewToken,
           capture = await captureBefore(scrubAt);
