@@ -443,14 +443,21 @@ async fn failed_png_and_index_writes_do_not_mark_changes_or_intervals_as_capture
 }
 
 #[laravel::test(app = history_app)]
-async fn timelapse_is_one_growing_full_color_stream_of_10_minute_segments(app: Application) -> laravel::Result<()> {
+async fn timelapse_is_one_growing_full_color_stream_of_10_minute_segments_in_4_2_0(
+    app: Application,
+) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
     let canvas = app.resolve::<Canvas>().await;
     let timelapse = app.resolve::<CanvasTimelapse>().await;
     app.travel_to("2026-12-04T23:59:58Z".parse::<Timestamp>()?);
     let first = laravel::now().timestamp().as_second();
     timelapse.record(&canvas).await?;
-    canvas.place(&[3, 2, 3, 18, 171, 239]).await?;
+    // 4:2:0 shares color between 2 × 2 pixels, so a block keeps its color, a bit softer, where a lone pixel blurs.
+    canvas
+        .place(&[
+            26, 254, 2, 18, 171, 239, 27, 254, 2, 18, 171, 239, 2, 2, 3, 18, 171, 239, 3, 2, 3, 18, 171, 239,
+        ])
+        .await?;
     app.travel(1.second());
     timelapse.record(&canvas).await?;
     app.travel(1.second());
@@ -471,7 +478,7 @@ async fn timelapse_is_one_growing_full_color_stream_of_10_minute_segments(app: A
         .args(["-of", "csv=p=0"])
         .arg(&path)
         .output()?;
-    assert_eq!(String::from_utf8(probe.stdout)?.trim(), "1000,1000,yuv444p,2");
+    assert_eq!(String::from_utf8(probe.stdout)?.trim(), "1000,1000,yuv420p,2");
     let last = std::process::Command::new("ffmpeg")
         .args(["-loglevel", "error", "-i"])
         .arg(&path)
@@ -493,8 +500,8 @@ async fn timelapse_is_one_growing_full_color_stream_of_10_minute_segments(app: A
     assert!(
         dot.iter()
             .zip([18, 171, 239])
-            .all(|(&got, want)| got.abs_diff(want) <= 24),
-        "single drawn pixel kept its color: {dot:?}"
+            .all(|(&got, want)| got.abs_diff(want) <= 32),
+        "a drawn block kept its color: {dot:?}"
     );
 
     let second = first + 2;
@@ -525,7 +532,7 @@ async fn timelapse_is_one_growing_full_color_stream_of_10_minute_segments(app: A
     );
     let segment = |at: i64, extinf: &str, init: usize, size: usize| {
         format!(
-            "#EXT-X-PROGRAM-DATE-TIME:{}\n#EXT-X-MAP:URI=\"/history/timelapse/segments/{at}\",BYTERANGE=\"{init}@0\"\n#EXTINF:{extinf},\n#EXT-X-BYTERANGE:{}@{init}\n/history/timelapse/segments/{at}\n",
+            "#EXT-X-PROGRAM-DATE-TIME:{}\n#EXT-X-MAP:URI=\"/history/timelapse/v2/segments/{at}\",BYTERANGE=\"{init}@0\"\n#EXTINF:{extinf},\n#EXT-X-BYTERANGE:{}@{init}\n/history/timelapse/v2/segments/{at}\n",
             Timestamp::from_second(at).unwrap(),
             size - init
         )
@@ -534,7 +541,7 @@ async fn timelapse_is_one_growing_full_color_stream_of_10_minute_segments(app: A
         "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-START:TIME-OFFSET=0.033,PRECISE=YES\n{}#EXT-X-DISCONTINUITY\n#EXT-X-PROGRAM-DATE-TIME:2026-12-05T00:00:00Z\n",
         segment(first, "0.067", init, video.len())
     )));
-    assert!(playlist.ends_with(&format!("/history/timelapse/segments/{second}\n#EXT-X-ENDLIST\n")));
+    assert!(playlist.ends_with(&format!("/history/timelapse/v2/segments/{second}\n#EXT-X-ENDLIST\n")));
     assert_eq!(CanvasTimelapse::load().await?.playlist(first + 1).await?, playlist);
 
     app.get(format!("/history/timelapse.m3u8?from={second}"))
@@ -545,7 +552,7 @@ async fn timelapse_is_one_growing_full_color_stream_of_10_minute_segments(app: A
     app.get(format!("/history/timelapse.m3u8?from={}", second + 1))
         .await
         .assert_not_found();
-    app.get(format!("/history/timelapse/segments/{first}"))
+    app.get(format!("/history/timelapse/v2/segments/{first}"))
         .header("range", format!("bytes={init}-"))
         .await
         .assert_status(206)
@@ -556,7 +563,7 @@ async fn timelapse_is_one_growing_full_color_stream_of_10_minute_segments(app: A
             "content-range",
             &format!("bytes {init}-{}/{}", video.len() - 1, video.len()),
         );
-    app.get(format!("/history/timelapse/segments/{}", first + 1))
+    app.get(format!("/history/timelapse/v2/segments/{}", first + 1))
         .await
         .assert_not_found();
 
@@ -568,5 +575,88 @@ async fn timelapse_is_one_growing_full_color_stream_of_10_minute_segments(app: A
         .await
         .assert_json_path("spans", json!([[first, second + 1], [resumed, resumed + 1]]));
     app.get("/timelapse").await.assert_ok().assert_see("Timelapse");
+    Ok(())
+}
+
+#[laravel::test(app = history_app)]
+async fn timelapse_keeps_segments_from_replaced_servers_and_re_encodes_old_files(
+    app: Application,
+) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let canvas = app.resolve::<Canvas>().await;
+    let timelapse = app.resolve::<CanvasTimelapse>().await;
+    app.travel_to("2026-12-05T12:00:00Z".parse::<Timestamp>()?);
+    let first = laravel::now().timestamp().as_second();
+    timelapse.record(&canvas).await?;
+    timelapse.finish().await?;
+
+    // During a deploy, the old server saves its last segment after the new one loaded the index.
+    let replaced = CanvasTimelapse::load().await?;
+    app.travel(5.minutes());
+    replaced.record(&canvas).await?;
+    replaced.finish().await?;
+    app.travel(10.minutes());
+    timelapse.record(&canvas).await?;
+    timelapse.finish().await?;
+    let indexed = |index: serde_json::Value| {
+        index
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|segment| segment[0].as_i64().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        indexed(storage::json("timelapse/index-v2.json").await?),
+        [first, first + 300, first + 900]
+    );
+
+    // A 4:4:4 segment from before version 2, which the new index doesn't list yet.
+    let path = std::env::temp_dir().join(format!("dots-timelapse-old-{}.mp4", std::process::id()));
+    let status = std::process::Command::new("ffmpeg")
+        .args([
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0x12abef:s=1000x1000:r=30",
+        ])
+        .args(["-frames:v", "3", "-c:v", "libx264", "-pix_fmt", "yuv444p"])
+        .args(["-movflags", "+frag_keyframe+empty_moov+default_base_moof"])
+        .arg(&path)
+        .status()?;
+    assert!(status.success());
+    storage::put("timelapse/2026-12-05/11-00-00.mp4", std::fs::read(&path)?).await?;
+    std::fs::remove_file(&path)?;
+    timelapse.upgrade().await?;
+
+    let old = first - 3600;
+    assert_eq!(
+        indexed(storage::json("timelapse/index-v2.json").await?),
+        [old, first, first + 300, first + 900]
+    );
+    let video = storage::get("timelapse/2026-12-05/11-00-00.mp4").await?;
+    let path = std::env::temp_dir().join(format!("dots-timelapse-new-{}.mp4", std::process::id()));
+    std::fs::write(&path, &video)?;
+    let probe = std::process::Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-count_frames",
+            "-show_entries",
+            "stream=pix_fmt,nb_read_frames",
+        ])
+        .args(["-of", "csv=p=0"])
+        .arg(&path)
+        .output()?;
+    std::fs::remove_file(&path)?;
+    assert_eq!(String::from_utf8(probe.stdout)?.trim(), "yuv420p,3");
+    app.get(format!("/history/timelapse.m3u8?from={old}"))
+        .await
+        .assert_ok()
+        .assert_see("#EXTINF:0.100,\n")
+        .assert_see(&format!("/history/timelapse/v2/segments/{old}\n"));
     Ok(())
 }

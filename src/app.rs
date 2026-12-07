@@ -72,6 +72,13 @@ pub fn configure() -> ApplicationBuilder {
                 )
                 .name("record-canvas-timelapse")
                 .when(|host| host.is_server());
+            ticks
+                .every(10.minutes(), async |timelapse: Inject<CanvasTimelapse>| {
+                    timelapse.upgrade().await
+                })
+                .name("upgrade-canvas-timelapse")
+                .when(|host| host.is_server())
+                .immediately();
             // Only runs at shutdown in practice, so a deploy saves the partial hour.
             ticks
                 .every(8760.hours(), async |timelapse: Inject<CanvasTimelapse>| {
