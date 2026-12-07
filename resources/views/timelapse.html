@@ -383,7 +383,7 @@
       #timeline {
         display: block;
         width: 100%;
-        height: 92px;
+        height: 78px;
       }
       #hover-card {
         position: absolute;
@@ -652,12 +652,12 @@
       <div class="notice" id="empty" hidden>
         <h1>The timelapse is warming up</h1>
         <p id="empty-text">
-          The first half hour is still being recorded. It shows up here as soon as it’s saved.
+          The first 10 minutes are still being recorded. They show up here as soon as they’re saved.
         </p>
         <a class="action" href="/history">Browse the board history</a>
       </div>
       <footer>
-        <p>Recorded once a second and saved every half hour. All times UTC.</p>
+        <p>Recorded once a second and saved every 10 minutes. All times UTC.</p>
         <a href="https://github.com/spatie/dots.spatie.be" target="_blank" rel="noopener noreferrer"
           >On GitHub. PRs welcome. ↗</a
         >
@@ -671,7 +671,7 @@
         HOUR = 3600,
         DAY = 86400,
         SKIP = 10 * MINUTE,
-        SEGMENT = 30 * MINUTE,
+        SEGMENT = 10 * MINUTE,
         RATES = [1, 2, 4, 8],
         HLS_SCRIPT = {
           src: "https://cdn.jsdelivr.net/npm/hls.js@1.7.4/dist/hls.min.js",
@@ -691,10 +691,9 @@
         YELLOW = "#f6e65c",
         MUTED = "#657064",
         FONT = "11px ui-monospace, SFMono-Regular, Consolas, monospace";
-      // Timeline layout in CSS pixels: overview strip, labels and ticks, then the track.
-      const OVERVIEW = 10,
-        LABEL_Y = 34,
-        TRACK_TOP = 48,
+      // Timeline layout in CSS pixels: labels and ticks, then the track.
+      const LABEL_Y = 20,
+        TRACK_TOP = 34,
         TRACK_HEIGHT = 36;
 
       const video = $("video"),
@@ -810,7 +809,7 @@
       }
 
       // Playback. The page plays a window of the stream, from a day before the moment it
-      // opens at up to a week after it, and loads another window when you go outside it.
+      // opens at up to two days after it, and loads another window when you go outside it.
 
       function parsePlaylist(text) {
         const parsed = [];
@@ -912,7 +911,7 @@
         waitingForMore = false;
         if (target == null) {
           playhead = info.until - 1;
-          note(`That’s the newest saved moment. The next half hour is added at ${format("minute", nextSegmentAt())} UTC.`);
+          note(`That’s the newest saved moment. The next 10 minutes are added at ${format("minute", nextSegmentAt())} UTC.`);
         } else {
           if (!backwards && target - at > MINUTE)
             note(`Nothing was recorded from ${format("minute", at)} to ${format("minute", target)}, so it skipped ahead.`);
@@ -955,7 +954,7 @@
         $("play").textContent = "▶ Play";
         waitingForMore = true;
         const next = nextSegmentAt();
-        note(`You’re all caught up. The next half hour is added at ${format("minute", next)} UTC and plays on its own.`);
+        note(`You’re all caught up. The next 10 minutes are added at ${format("minute", next)} UTC and plays on its own.`);
         setTimeout(
           async () => {
             await refreshInfo().catch(() => {});
@@ -1071,22 +1070,10 @@
         context.clearRect(0, 0, width, height);
         context.font = FONT;
         context.textBaseline = "alphabetic";
-        const [min, max] = bounds(),
-          shown = scrubAt ?? playhead,
-          overviewX = (at) => ((at - min) / (max - min)) * width,
+        const shown = scrubAt ?? playhead,
           x = (at) => xAt(at, width),
           liveStart = x(info.until),
           liveEnd = Math.min(width, x(Math.max(serverNow(), info.until)));
-
-        // Overview of the whole recording, with the visible part outlined.
-        context.fillStyle = TRACK;
-        context.fillRect(overviewX(info.from), 0, overviewX(info.until) - overviewX(info.from), OVERVIEW);
-        const lens = [overviewX(view.start), Math.max(6, overviewX(view.end) - overviewX(view.start))];
-        context.fillStyle = "#f6e65c99";
-        context.fillRect(lens[0], 0, lens[1], OVERVIEW);
-        context.strokeStyle = INK;
-        context.lineWidth = 1.5;
-        context.strokeRect(lens[0] + 0.75, 0.75, lens[1] - 1.5, OVERVIEW - 1.5);
 
         // Track: filled up to the playhead, like a progress bar.
         const trackStart = Math.max(0, x(info.from)),
@@ -1096,7 +1083,7 @@
         context.fillStyle = INK;
         context.fillRect(trackStart, TRACK_TOP, Math.min(trackEnd, x(shown)) - trackStart, TRACK_HEIGHT);
 
-        // The half hour being recorded is sketched in until it's saved.
+        // The 10 minutes being recorded are sketched in until it's saved.
         if (liveEnd > liveStart) {
           context.save();
           context.beginPath();
@@ -1163,9 +1150,7 @@
           context.fillRect(left, TRACK_TOP, 1, TRACK_HEIGHT);
         }
 
-        // Playhead, in the overview and on the track.
-        context.fillStyle = INK;
-        context.fillRect(Math.round(overviewX(shown)) - 1, 0, 2, OVERVIEW);
+        // Playhead.
         const head = Math.round(x(shown));
         if (head >= -6 && head <= width + 6) {
           context.fillStyle = INK;
@@ -1278,46 +1263,36 @@
       for (const type of ["pointerup", "pointercancel"])
         stage.addEventListener(type, (event) => stagePointers.delete(event.pointerId));
 
-      // Timeline input: drag to scrub, drag the overview to move, wheel or pinch to zoom.
+      // Timeline input: drag to scrub, wheel or pinch to zoom.
 
       const trackPointers = new Map();
       let gesture = null;
 
       function local(event) {
         const box = canvas.getBoundingClientRect();
-        return { x: event.clientX - box.left, y: event.clientY - box.top, width: box.width };
-      }
-
-      function moveOverview(x, width) {
-        const [min, max] = bounds(),
-          center = min + (x / width) * (max - min),
-          length = view.end - view.start;
-        followPausedUntil = performance.now() + 8000;
-        setView(center - length / 2, center + length / 2);
+        return { x: event.clientX - box.left, width: box.width };
       }
 
       track.addEventListener("pointerdown", (event) => {
         if (event.button !== 0 || !info?.spans.length) return;
         track.setPointerCapture(event.pointerId);
         trackPointers.set(event.pointerId, event.clientX);
-        const { x, y, width } = local(event);
+        const { x, width } = local(event);
         if (trackPointers.size === 2) {
           gesture = "pinch";
           scrubAt = null;
           hidePreview();
           return;
         }
-        gesture = y < OVERVIEW + 8 ? "overview" : "scrub";
+        gesture = "scrub";
         $("hover-card").hidden = true;
-        if (gesture === "overview") moveOverview(x, width);
-        else scrubTo(atX(x, width));
+        scrubTo(atX(x, width));
       });
 
       track.addEventListener("pointermove", (event) => {
-        const { x, y, width } = local(event);
+        const { x, width } = local(event);
         if (!trackPointers.has(event.pointerId)) {
-          if (event.pointerType === "mouse" && info?.spans.length)
-            showHover(y < OVERVIEW + 8 ? null : atX(x, width));
+          if (event.pointerType === "mouse" && info?.spans.length) showHover(atX(x, width));
           return;
         }
         if (gesture === "pinch" && trackPointers.size === 2) {
@@ -1332,8 +1307,7 @@
             start = anchor - (middle(after) / width) * length;
           followPausedUntil = performance.now() + 8000;
           setView(start, start + length);
-        } else if (gesture === "overview") moveOverview(x, width);
-        else if (gesture === "scrub") scrubTo(atX(x, width));
+        } else if (gesture === "scrub") scrubTo(atX(x, width));
       });
 
       function endPointer(event) {
@@ -1457,7 +1431,7 @@
         applyZoom();
         invalidate();
       }).observe(document.body);
-      // The striped half hour grows with the clock, and new segments arrive every half hour.
+      // The sketched area grows with the clock, and new segments arrive every 10 minutes.
       setInterval(invalidate, 15000);
       setInterval(() => refreshInfo().then(invalidate, () => {}), 5 * 60 * 1000);
 
@@ -1471,7 +1445,7 @@
           $("screen").hidden = $("timeline-section").hidden = true;
           $("empty").hidden = false;
           const next = nextSegmentAt();
-          $("empty-text").textContent = `The first half hour is still being recorded. It shows up here at ${format("minute", next)} UTC.`;
+          $("empty-text").textContent = `The first 10 minutes are still being recorded. They show up here at ${format("minute", next)} UTC.`;
           return setTimeout(() => location.reload(), (next - serverNow() + 90) * 1000);
         }
         setRate(1);
@@ -1480,7 +1454,7 @@
         if (requested != null && requested >= info.until) {
           at = Math.max(info.from, info.until - HOUR);
           note(
-            `That moment hasn’t been saved yet: each half hour is added once it ends, next at ${format("minute", nextSegmentAt())} UTC. Here’s the newest hour.`,
+            `That moment hasn’t been saved yet: every 10 minutes are added once they end, next at ${format("minute", nextSegmentAt())} UTC. Here’s the newest hour.`,
             true,
           );
         } else if (requested != null && requested < info.from) {
