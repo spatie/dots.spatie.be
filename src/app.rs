@@ -7,6 +7,7 @@ use crate::{
     services::{
         canvas::Canvas,
         canvas_history::CanvasHistory,
+        canvas_timelapse::CanvasTimelapse,
         moderation::{self, Moderation},
     },
 };
@@ -19,6 +20,7 @@ pub fn configure() -> ApplicationBuilder {
         .with_services(|app| {
             app.singleton(async |_| Canvas::load().await);
             app.singleton(async |_| CanvasHistory::load().await);
+            app.singleton(async |_| CanvasTimelapse::load().await);
             app.singleton(async |_| Moderation::load().await);
         })
         .booted(async |app| {
@@ -60,6 +62,21 @@ pub fn configure() -> ApplicationBuilder {
                 .name("capture-canvas-history")
                 .when(|host| host.is_server())
                 .immediately();
+            ticks
+                .every(
+                    1.second(),
+                    async |canvas: Inject<Canvas>, timelapse: Inject<CanvasTimelapse>| timelapse.record(&canvas).await,
+                )
+                .name("record-canvas-timelapse")
+                .when(|host| host.is_server());
+            // Only runs at shutdown in practice, so a deploy saves the partial hour.
+            ticks
+                .every(8760.hours(), async |timelapse: Inject<CanvasTimelapse>| {
+                    timelapse.finish().await
+                })
+                .name("finish-canvas-timelapse")
+                .when(|host| host.is_server())
+                .run_on_shutdown();
         })
 }
 
