@@ -28,13 +28,13 @@ async fn run(
     moderation: &Moderation,
     ip: IpAddr,
 ) -> Result<(), Error> {
-    let (snapshot, mut changes) = canvas.subscribe().await;
+    let (snapshot, presence, mut changes) = canvas.subscribe().await;
     send(&mut socket, Message::Binary(snapshot)).await?;
 
     let mut identity = vec![4];
     identity.extend_from_slice(&visitor.to_le_bytes());
     send(&mut socket, Message::Binary(identity.into())).await?;
-    send(&mut socket, Message::Binary(canvas.presence().await)).await?;
+    send(&mut socket, Message::Binary(presence)).await?;
 
     let mut heartbeat = tokio::time::interval(Duration::from_secs(5));
     let mut presence_updates = tokio::time::interval(Duration::from_millis(50));
@@ -55,9 +55,9 @@ async fn run(
                 let data = match change {
                     Ok(data) => data,
                     Err(broadcast::error::RecvError::Lagged(_)) => {
-                        let (snapshot, receiver) = canvas.subscribe().await;
+                        let (snapshot, presence, receiver) = canvas.subscribe().await;
                         changes = receiver;
-                        send(&mut socket, Message::Binary(canvas.presence().await)).await?;
+                        send(&mut socket, Message::Binary(presence)).await?;
                         snapshot
                     }
                     Err(broadcast::error::RecvError::Closed) => break,

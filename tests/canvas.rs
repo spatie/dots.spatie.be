@@ -86,7 +86,7 @@ async fn rapid_cursor_updates_keep_the_latest_name_and_position(app: Application
 async fn placements_are_batched_and_new_clients_receive_the_current_canvas(_app: Application) -> laravel::Result<()> {
     storage::fake("local")?;
     let canvas = Canvas::load().await?;
-    let (initial, mut changes) = canvas.subscribe().await;
+    let (initial, _, mut changes) = canvas.subscribe().await;
     assert_eq!(initial.len(), 3_000_001);
     assert_eq!(initial[0], 0);
     assert!(initial[1..].iter().all(|&byte| byte == 255));
@@ -101,7 +101,7 @@ async fn placements_are_batched_and_new_clients_receive_the_current_canvas(_app:
         &[1, 1, 1, 0, 0, 255, 1, 3, 2, 3, 254, 0, 128]
     );
 
-    let (snapshot, _) = canvas.subscribe().await;
+    let (snapshot, ..) = canvas.subscribe().await;
     assert_eq!(&snapshot[772..775], &[0, 255, 1]);
     assert_eq!(&snapshot[591_370..591_373], &[254, 0, 128]);
     Ok(())
@@ -125,7 +125,7 @@ async fn strokes_are_unrestricted_and_invalid_batches_are_rejected_atomically(
     }
     canvas.place(&[63, 66, 15, 255, 254, 253]).await?;
     canvas.place(&vec![0; 6144]).await?;
-    let (snapshot, _) = canvas.subscribe().await;
+    let (snapshot, ..) = canvas.subscribe().await;
     assert_eq!(&snapshot[1498..1501], &[18, 171, 239]);
     assert_eq!(&snapshot[1501..1504], &[0, 0, 0]);
     assert_eq!(&snapshot[1504..1507], &[255, 255, 255]);
@@ -176,7 +176,7 @@ async fn cursor_moves_and_drawing_send_compact_updates_instead_of_every_visitor(
     let canvas = Canvas::load().await?;
     let alice = canvas.join().await;
     let bob = canvas.join().await;
-    let (_, mut changes) = canvas.subscribe().await;
+    let (.., mut changes) = canvas.subscribe().await;
     canvas.flush().await;
     assert_eq!(changes.recv().await.unwrap()[0], 3);
 
@@ -229,7 +229,7 @@ async fn snapshots_restore_pixels_and_corrupt_snapshots_are_not_silently_reset(
     canvas.place(&[232, 188, 2, 18, 171, 239]).await?;
     canvas.snapshot().await?;
     let restored = Canvas::load().await?;
-    let (snapshot, _) = restored.subscribe().await;
+    let (snapshot, ..) = restored.subscribe().await;
     assert_eq!(&snapshot[538_297..538_300], &[18, 171, 239]);
     let presence = restored.presence().await;
     assert_eq!(

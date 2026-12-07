@@ -105,13 +105,14 @@ impl Canvas {
         })
     }
 
-    pub async fn subscribe(&self) -> (Bytes, broadcast::Receiver<Bytes>) {
+    // Read together under one lock so no queued cursor delta is older than the presence it follows.
+    pub async fn subscribe(&self) -> (Bytes, Bytes, broadcast::Receiver<Bytes>) {
         let state = self.state.lock().await;
         let receiver = self.changes.subscribe();
         let mut snapshot = Vec::with_capacity(1 + state.pixels.len());
         snapshot.push(0);
         snapshot.extend_from_slice(&state.pixels);
-        (snapshot.into(), receiver)
+        (snapshot.into(), state.presence(), receiver)
     }
 
     pub async fn pixels(&self) -> Vec<u8> {
