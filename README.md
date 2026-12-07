@@ -53,8 +53,9 @@ All indices are row-major (`y * 1000 + x`), unsigned, little-endian. Colors are 
 | Snapshot | `0`, then 3,000,000 RGB bytes |
 | Batch | `1`, then repeated three-byte indices and three-byte RGB colors |
 | Placement acknowledgement | `2` |
-| Presence and stats | `3`, then UTF-8 JSON `{visitors: [{id, name, x, y, color}], changed}` |
+| Presence and stats | `3`, then UTF-8 JSON `{visitors: [{id, name, x, y, color}], changed}`; sent on connect and when someone joins, leaves, or changes name or color |
 | Connection identity | `4`, then a four-byte connection ID |
+| Cursors and stats | `5`, the eight-byte change counter, then repeated four-byte connection IDs with two-byte x and y of cursors that moved; `0xffff` hides a cursor |
 
 ## Laravel Cloud
 

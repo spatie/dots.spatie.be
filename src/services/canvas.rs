@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::body::Bytes;
 use laravel::storage;
@@ -22,8 +22,10 @@ struct State {
     pending: BTreeMap<usize, [u8; 3]>,
     visitors: BTreeMap<u32, Visitor>,
     next_visitor: u32,
-    presence_dirty: bool,
+    roster_dirty: bool,
+    moved: BTreeSet<u32>,
     changed: u64,
+    announced_changed: u64,
     saved_changed: Option<u64>,
 }
 
@@ -44,6 +46,19 @@ impl State {
                 .to_string()
                 .as_bytes(),
         );
+        bytes.into()
+    }
+
+    fn cursors(&self) -> Bytes {
+        let mut bytes = Vec::with_capacity(9 + self.moved.len() * 8);
+        bytes.push(5);
+        bytes.extend_from_slice(&self.changed.to_le_bytes());
+        for (id, visitor) in self.moved.iter().filter_map(|id| Some((id, self.visitors.get(id)?))) {
+            let (x, y) = visitor.position.unwrap_or((u16::MAX, u16::MAX));
+            bytes.extend_from_slice(&id.to_le_bytes());
+            bytes.extend_from_slice(&x.to_le_bytes());
+            bytes.extend_from_slice(&y.to_le_bytes());
+        }
         bytes.into()
     }
 }
@@ -80,8 +95,10 @@ impl Canvas {
                 pending: BTreeMap::new(),
                 visitors: BTreeMap::new(),
                 next_visitor: 0,
-                presence_dirty: false,
+                roster_dirty: false,
+                moved: BTreeSet::new(),
                 changed,
+                announced_changed: changed,
                 saved_changed,
             }),
             changes: broadcast::channel(64).0,
@@ -124,7 +141,6 @@ impl Canvas {
             state.pixels.fill(255);
             state.pending.clear();
             state.changed += changed as u64;
-            state.presence_dirty = true;
             let mut snapshot = vec![0];
             snapshot.extend_from_slice(&state.pixels);
             let _ = self.changes.send(snapshot.into());
@@ -162,7 +178,6 @@ impl Canvas {
             state.pixels[offset..offset + 3].copy_from_slice(&color);
             state.pending.insert(index, color);
             state.changed += 1;
-            state.presence_dirty = true;
         }
         Ok(())
     }
@@ -179,14 +194,15 @@ impl Canvas {
                 color: 0xe50000,
             },
         );
-        state.presence_dirty = true;
+        state.roster_dirty = true;
         id
     }
 
     pub async fn leave(&self, id: u32) {
         let mut state = self.state.lock().await;
         state.visitors.remove(&id);
-        state.presence_dirty = true;
+        state.moved.remove(&id);
+        state.roster_dirty = true;
     }
 
     pub async fn update_visitor(&self, id: u32, name: &str, position: Option<(u16, u16)>, color: u32) -> bool {
@@ -198,10 +214,16 @@ impl Canvas {
             return false;
         };
         let name: String = name.trim().chars().filter(|c| !c.is_control()).take(24).collect();
-        visitor.name = if name.is_empty() { format!("Player {id}") } else { name };
-        visitor.position = position;
-        visitor.color = color;
-        state.presence_dirty = true;
+        let name = if name.is_empty() { format!("Player {id}") } else { name };
+        if name != visitor.name || color != visitor.color {
+            visitor.name = name;
+            visitor.color = color;
+            visitor.position = position;
+            state.roster_dirty = true;
+        } else if position != visitor.position {
+            visitor.position = position;
+            state.moved.insert(id);
+        }
         true
     }
 
@@ -211,10 +233,14 @@ impl Canvas {
 
     pub async fn flush(&self) {
         let mut state = self.state.lock().await;
-        if state.presence_dirty {
+        if state.roster_dirty {
             let _ = self.changes.send(state.presence());
-            state.presence_dirty = false;
+        } else if !state.moved.is_empty() || state.changed != state.announced_changed {
+            let _ = self.changes.send(state.cursors());
         }
+        state.roster_dirty = false;
+        state.moved.clear();
+        state.announced_changed = state.changed;
         if state.pending.is_empty() {
             return;
         }

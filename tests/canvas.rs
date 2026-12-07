@@ -95,7 +95,7 @@ async fn placements_are_batched_and_new_clients_receive_the_current_canvas(_app:
     canvas.place(&[3, 2, 3, 254, 0, 128]).await?;
     assert!(changes.try_recv().is_err());
     canvas.flush().await;
-    let _presence = changes.recv().await.unwrap();
+    assert_eq!(&changes.recv().await.unwrap()[..], &[5, 3, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(
         &changes.recv().await.unwrap()[..],
         &[1, 1, 1, 0, 0, 255, 1, 3, 2, 3, 254, 0, 128]
@@ -165,6 +165,58 @@ async fn presence_shares_names_positions_and_actual_color_changes(_app: Applicat
     assert_eq!(data["changed"], 4);
     assert_eq!(data["visitors"].as_array().unwrap().len(), 1);
     assert_eq!(data["visitors"][0]["id"], bob);
+    Ok(())
+}
+
+#[laravel::test(app = storage_app)]
+async fn cursor_moves_and_drawing_send_compact_updates_instead_of_every_visitor(
+    _app: Application,
+) -> laravel::Result<()> {
+    storage::fake("local")?;
+    let canvas = Canvas::load().await?;
+    let alice = canvas.join().await;
+    let bob = canvas.join().await;
+    let (_, mut changes) = canvas.subscribe().await;
+    canvas.flush().await;
+    assert_eq!(changes.recv().await.unwrap()[0], 3);
+
+    let (alice_name, bob_name) = (format!("Player {alice}"), format!("Player {bob}"));
+    assert!(canvas.update_visitor(bob, &bob_name, Some((300, 2)), 0xe50000).await);
+    assert!(
+        canvas
+            .update_visitor(alice, &alice_name, Some((5, 999)), 0xe50000)
+            .await
+    );
+    canvas.place(&[1, 0, 0, 0, 0, 0]).await?;
+    canvas.flush().await;
+    let mut expected = vec![5, 1, 0, 0, 0, 0, 0, 0, 0];
+    expected.extend_from_slice(&alice.to_le_bytes());
+    expected.extend_from_slice(&[5, 0, 231, 3]);
+    expected.extend_from_slice(&bob.to_le_bytes());
+    expected.extend_from_slice(&[44, 1, 2, 0]);
+    assert_eq!(&changes.recv().await.unwrap()[..], &expected[..]);
+    assert_eq!(changes.recv().await.unwrap()[0], 1);
+
+    assert!(canvas.update_visitor(bob, &bob_name, None, 0xe50000).await);
+    assert!(
+        canvas
+            .update_visitor(alice, &alice_name, Some((5, 999)), 0xe50000)
+            .await
+    );
+    canvas.flush().await;
+    let mut expected = vec![5, 1, 0, 0, 0, 0, 0, 0, 0];
+    expected.extend_from_slice(&bob.to_le_bytes());
+    expected.extend_from_slice(&[255, 255, 255, 255]);
+    assert_eq!(&changes.recv().await.unwrap()[..], &expected[..]);
+
+    assert!(canvas.update_visitor(alice, "Alice", Some((6, 999)), 0xe50000).await);
+    canvas.flush().await;
+    let roster = changes.recv().await.unwrap();
+    let roster: serde_json::Value = serde_json::from_slice(&roster[1..])?;
+    assert_eq!(roster["visitors"][0]["name"], "Alice");
+    assert_eq!(roster["visitors"][0]["x"], 6);
+    canvas.flush().await;
+    assert!(changes.try_recv().is_err());
     Ok(())
 }
 

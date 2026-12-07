@@ -1596,6 +1596,18 @@
               `${visitors.length} ${visitors.length === 1 ? "player" : "players"} online`;
             $("changed").textContent = presence.changed.toLocaleString();
             drawVisitors();
+          } else if (bytes[0] === 5) {
+            const data = new DataView(bytes.buffer);
+            $("changed").textContent = Number(data.getBigUint64(1, true)).toLocaleString();
+            for (let i = 9; i + 7 < bytes.length; i += 8) {
+              const visitor = visitors.find(({ id }) => id === data.getUint32(i, true));
+              if (!visitor) continue;
+              const x = data.getUint16(i + 4, true),
+                y = data.getUint16(i + 6, true);
+              visitor.x = x === 65535 ? null : x;
+              visitor.y = y === 65535 ? null : y;
+            }
+            drawVisitors();
           } else if (bytes[0] === 4) {
             self = new DataView(bytes.buffer).getUint32(1, true);
             if (!$("name").value) $("name").placeholder = `Player ${self}`;
