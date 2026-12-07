@@ -216,8 +216,7 @@
         align-items: baseline;
         margin: 6px 0 0;
       }
-      #selected-time,
-      #timelapse-time {
+      #selected-time {
         font-size: 52px;
         letter-spacing: -0.07em;
         line-height: 1.4;
@@ -289,7 +288,7 @@
         font-size: 18px;
         letter-spacing: -0.04em;
       }
-      .count {
+      #count {
         color: var(--muted);
         font-size: 11px;
         font-weight: 400;
@@ -373,46 +372,6 @@
         text-align: center;
         font-variant-numeric: tabular-nums;
       }
-      .timelapse .viewer {
-        margin-top: 20px;
-      }
-      .print video {
-        display: block;
-        width: 100%;
-        max-width: 500px;
-        height: auto;
-        aspect-ratio: 1;
-        image-rendering: pixelated;
-        background: white;
-        box-shadow: 0 0 0 1px #28352d20;
-      }
-      #timelapse-day {
-        min-height: 44px;
-        padding: 0 12px;
-        border: 1px solid var(--border);
-        background: var(--panel);
-        font: inherit;
-        font-size: 11px;
-        color: inherit;
-      }
-      .hours {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 6px;
-        width: 100%;
-      }
-      .hours button {
-        min-height: 36px;
-        padding: 0;
-        border: 1px solid var(--border);
-        background: none;
-        font-size: 11px;
-        font-variant-numeric: tabular-nums;
-      }
-      .hours button[aria-pressed="true"] {
-        background: var(--ink);
-        color: var(--panel);
-      }
       .notice {
         border: 1px dashed var(--border);
         text-align: center;
@@ -450,8 +409,7 @@
       #feedback:empty {
         display: none;
       }
-      #image-error,
-      #video-error {
+      #image-error {
         position: absolute;
         inset: 28px;
         background: var(--panel);
@@ -460,8 +418,7 @@
         padding: 24px;
         text-align: center;
       }
-      #image-error p,
-      #video-error p {
+      #image-error p {
         max-width: 32ch;
       }
       footer {
@@ -483,12 +440,144 @@
         margin: 0;
         align-self: center;
       }
+      #play-timelapse {
+        position: absolute;
+        bottom: 44px;
+        left: 50%;
+        translate: -50% 0;
+        box-shadow: 3px 3px 0 var(--ink);
+      }
+      #player {
+        width: min(920px, calc(100vw - 24px));
+        max-width: none;
+        max-height: calc(100dvh - 24px);
+        padding: 0;
+        border: 1px solid var(--ink);
+        background: var(--panel);
+        color: var(--ink);
+      }
+      #player::backdrop {
+        background: #28352dd9;
+      }
+      .player-head,
+      .player-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px 16px;
+        padding: 10px 16px;
+      }
+      .player-head {
+        flex-wrap: nowrap;
+        justify-content: space-between;
+        align-items: start;
+        border-bottom: 1px solid var(--border);
+      }
+      #close-player {
+        flex: none;
+      }
+      .player-head h2 {
+        margin: 0;
+        font-size: 11px;
+        font-weight: 400;
+        color: var(--muted);
+      }
+      #player-clock {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        column-gap: 10px;
+        font-variant-numeric: tabular-nums;
+      }
+      #player-date {
+        font-size: 12px;
+        font-weight: 700;
+      }
+      #player-time {
+        font-size: 26px;
+        letter-spacing: -0.06em;
+        line-height: 1.2;
+      }
+      .stage-wrap {
+        padding: 12px;
+        background: #e9e7da;
+      }
+      .stage {
+        position: relative;
+        width: min(100%, calc(100dvh - 250px));
+        min-width: 240px;
+        aspect-ratio: 1;
+        margin: auto;
+        overflow: hidden;
+        background: white;
+        box-shadow: 0 0 0 1px #28352d20;
+        touch-action: none;
+      }
+      .stage video {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        transform-origin: 0 0;
+        image-rendering: pixelated;
+      }
+      #player-status {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        margin: 0;
+        padding: 24px;
+        text-align: center;
+        background: var(--panel);
+      }
+      #player-status:empty {
+        display: none;
+      }
+      .player-controls {
+        border-top: 1px solid var(--border);
+        font-size: 11px;
+      }
+      #scrubber {
+        flex: 1 1 100%;
+        margin: 4px 0;
+        accent-color: var(--ink);
+      }
+      .controls-group {
+        display: flex;
+        border: 1px solid var(--border);
+      }
+      .controls-group button {
+        min-width: 44px;
+        min-height: 40px;
+        padding: 0 10px;
+        border: 0;
+        background: none;
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+      }
+      .controls-group button + button {
+        border-left: 1px solid var(--border);
+      }
+      .controls-group button[aria-pressed="true"] {
+        background: var(--ink);
+        color: var(--panel);
+      }
+      #toggle-play {
+        min-width: 72px;
+        font-weight: 700;
+      }
+      #speed-note {
+        color: var(--muted);
+      }
       @media (hover: hover) and (pointer: fine) {
+        .controls-group button:hover:not([aria-pressed="true"]) {
+          background: #e7ecd9;
+        }
         .action:hover {
           background: #ffef83;
         }
-        .stepper button:hover:not(:disabled),
-        .hours button:hover:not([aria-pressed="true"]) {
+        .stepper button:hover:not(:disabled) {
           background: #e7ecd9;
         }
         .capture:hover img {
@@ -575,11 +664,7 @@
           column-gap: 20px;
           align-items: start;
         }
-        .hours {
-          grid-column: 1 / -1;
-        }
-        #selected-at,
-        #timelapse-at {
+        #selected-at {
           grid-column: 1 / -1;
           display: flex;
           flex-wrap: wrap;
@@ -587,12 +672,10 @@
           align-items: baseline;
           column-gap: 16px;
         }
-        #selected-date,
-        #timelapse-date {
+        #selected-date {
           font-size: 12px;
         }
-        #selected-time,
-        #timelapse-time {
+        #selected-time {
           font-size: 32px;
         }
         .clock {
@@ -631,7 +714,7 @@
           gap: 4px;
           font-size: 17px;
         }
-        .count {
+        #count {
           margin: 0;
         }
         .thumb-time {
@@ -714,6 +797,9 @@
       <section class="viewer" id="viewer" aria-label="Selected capture" tabindex="-1" hidden>
         <figure class="print">
           <img id="selected-image" width="500" height="500" alt="" fetchpriority="high" />
+          <button class="action" id="play-timelapse" type="button" hidden>
+            ▶ Play timelapse from here
+          </button>
           <div id="image-error" role="alert" hidden>
             <p>This capture couldn’t be loaded.</p>
             <button id="retry-image" type="button" class="action">Try again</button>
@@ -738,38 +824,9 @@
           <a class="action draw" href="/">Back to drawing <span aria-hidden="true">↗</span></a>
         </div>
       </section>
-      <section class="archive timelapse" id="timelapse" aria-labelledby="timelapse-title" hidden>
-        <div class="archive-heading">
-          <h2 id="timelapse-title">
-            Timelapse <span class="count">One frame per second, played at 30× speed</span>
-          </h2>
-          <select id="timelapse-day" aria-label="Day"></select>
-        </div>
-        <div class="viewer">
-          <figure class="print">
-            <video id="timelapse-video" width="500" height="500" controls muted playsinline preload="metadata"></video>
-            <div id="video-error" role="alert" hidden>
-              <p>This browser can’t play the video. Download the MP4 to watch it.</p>
-            </div>
-          </figure>
-          <div class="details">
-            <time id="timelapse-at"
-              ><span id="timelapse-date"></span
-              ><span class="clock"
-                ><span id="timelapse-time"></span><span class="zone">UTC</span></span
-              ></time
-            >
-            <div class="capture-info">
-              <p>Each hour is a 2-minute video. The next hour plays automatically.</p>
-            </div>
-            <div class="hours" id="timelapse-hours" role="group" aria-label="Hours"></div>
-            <a class="download" id="timelapse-download" download>Download MP4 ↓</a>
-          </div>
-        </div>
-      </section>
       <section class="archive" id="archive" aria-labelledby="archive-title" hidden>
         <div class="archive-heading">
-          <h2 id="archive-title">Saved captures <span class="count" id="count"></span></h2>
+          <h2 id="archive-title">Saved captures <span id="count"></span></h2>
           <button class="text-button" id="refresh" type="button">Refresh</button>
         </div>
         <div id="days"></div>
@@ -786,12 +843,50 @@
         </p></noscript
       >
       <footer>
-        <p>Captures are kept for six months, timelapse videos for good. All times UTC.</p>
+        <p>Captures are kept for six months, the timelapse for good. All times UTC.</p>
         <a href="https://github.com/spatie/dots.spatie.be" target="_blank" rel="noopener noreferrer"
           >On GitHub. PRs welcome. ↗</a
         >
       </footer>
     </main>
+    <dialog id="player" aria-labelledby="player-title">
+      <div class="player-head">
+        <div>
+          <h2 id="player-title">Timelapse · one second per frame</h2>
+          <time id="player-clock" aria-live="off"
+            ><span id="player-date"></span><span id="player-time"></span
+            ><span class="zone">UTC</span></time
+          >
+        </div>
+        <button class="text-button" id="close-player" type="button">Close ✕</button>
+      </div>
+      <div class="stage-wrap">
+        <div class="stage" id="stage">
+          <video id="player-video" muted playsinline></video>
+          <p id="player-status" role="status"></p>
+        </div>
+      </div>
+      <div class="player-controls">
+        <input id="scrubber" type="range" min="0" max="0" step="0.1" value="0" aria-label="Position" />
+        <div class="controls-group">
+          <button id="back" type="button" aria-label="Back 10 minutes">−10 min</button
+          ><button id="toggle-play" type="button">Pause</button
+          ><button id="forward" type="button" aria-label="Forward 10 minutes">+10 min</button>
+        </div>
+        <div class="controls-group" role="group" aria-label="Speed">
+          <button type="button" data-rate="1" aria-pressed="true">1×</button
+          ><button type="button" data-rate="2" aria-pressed="false">2×</button
+          ><button type="button" data-rate="4" aria-pressed="false">4×</button
+          ><button type="button" data-rate="8" aria-pressed="false">8×</button>
+        </div>
+        <div class="controls-group" role="group" aria-label="Zoom">
+          <button id="zoom-out" type="button" aria-label="Zoom out">−</button
+          ><button id="zoom-fit" type="button" aria-label="Fit board">Fit</button
+          ><button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+        </div>
+        <span id="speed-note"></span>
+      </div>
+    </dialog>
     <script>
       const $ = (id) => document.getElementById(id);
       const dateFormat = new Intl.DateTimeFormat("en-GB", {
@@ -841,6 +936,7 @@
         $("selected-time").textContent = timeFormat.format(date);
         $("download").href = imageUrl(at);
         $("download").download = `dots-${date.toISOString().slice(0, 19).replaceAll(":", "-")}.png`;
+        updatePlayButton();
         document
           .querySelectorAll(".capture")
           .forEach((button) =>
@@ -971,75 +1067,248 @@
       });
       load();
 
-      let videos = [],
-        playing = 0;
-      const videoUrl = (at) => `/history/timelapse/videos/${at}`;
+      // The timelapse records one frame per second and plays at 30 frames per second.
+      const FRAMES_PER_SECOND = 30,
+        SKIP = (10 * 60) / FRAMES_PER_SECOND,
+        HLS_SCRIPT = {
+          src: "https://cdn.jsdelivr.net/npm/hls.js@1.7.4/dist/hls.min.js",
+          integrity: "sha384-p9vgU/7IYJWd3I4STrtqxqR/2cAQlhIX7D/HrTnIMEjjcUox165b7se7sxmm3zDg",
+        };
+      const clockFormat = new Intl.DateTimeFormat("en-GB", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: "h23",
+        timeZone: "UTC",
+      });
+      const video = $("player-video"),
+        stage = $("stage");
+      let span = null,
+        playlistUrl = "",
+        segments = [],
+        refreshing = false,
+        scrubbing = false,
+        hls = null,
+        rate = 1,
+        zoomScale = 1,
+        panX = 0,
+        panY = 0;
 
-      function playVideo(index, autoplay = false) {
-        playing = index;
-        const at = videos[index],
-          date = new Date(at * 1000);
-        $("video-error").hidden = true;
-        $("timelapse-video").src = videoUrl(at);
-        $("timelapse-video").setAttribute(
-          "aria-label",
-          `Dots canvas timelapse on ${dateFormat.format(date)} from ${timeFormat.format(date)} UTC`,
-        );
-        $("timelapse-at").dateTime = date.toISOString();
-        $("timelapse-date").textContent = dateFormat.format(date);
-        $("timelapse-time").textContent = timeFormat.format(date);
-        $("timelapse-download").href = videoUrl(at);
-        $("timelapse-download").download =
-          `dots-${date.toISOString().slice(0, 19).replaceAll(":", "-")}.mp4`;
-        document
-          .querySelectorAll("#timelapse-hours button")
-          .forEach((button) => button.setAttribute("aria-pressed", button.dataset.at === String(at)));
-        if (autoplay) $("timelapse-video").play().catch(() => {});
+      function updatePlayButton() {
+        const at = captures[selected];
+        $("play-timelapse").hidden = !span || at < span.from || at >= span.until;
       }
 
-      async function loadDay(day) {
-        try {
-          const response = await fetch(`/history/timelapse/days/${day}`);
-          if (!response.ok) throw new Error(`Timelapse returned ${response.status}`);
-          videos = (await response.json()).videos;
-          $("timelapse-hours").replaceChildren(
-            ...videos.map((at) => {
-              const button = document.createElement("button");
-              button.type = "button";
-              button.dataset.at = at;
-              button.textContent = timeFormat.format(new Date(at * 1000));
-              button.addEventListener("click", () => playVideo(videos.indexOf(at), true));
-              return button;
-            }),
-          );
-          if (videos.length) playVideo(0);
-        } catch {
-          $("feedback").textContent = "Couldn’t load the timelapse. Refresh the page to try again.";
+      fetch("/history/timelapse")
+        .then((response) => (response.ok ? response.json() : null))
+        .then((data) => {
+          if (data?.from == null) return;
+          span = data;
+          if (captures.length) updatePlayButton();
+        })
+        .catch(() => {});
+
+      // Maps playback time to wall-clock time with each segment's EXT-X-PROGRAM-DATE-TIME.
+      async function loadSegments() {
+        const text = await (await fetch(playlistUrl)).text();
+        let at = 0,
+          start = 0;
+        segments = [];
+        for (const line of text.split("\n")) {
+          if (line.startsWith("#EXT-X-PROGRAM-DATE-TIME:")) at = Date.parse(line.slice(25)) / 1000;
+          if (line.startsWith("#EXTINF:")) {
+            const duration = parseFloat(line.slice(8));
+            segments.push({ at, start, duration });
+            start += duration;
+          }
         }
       }
 
-      async function loadTimelapse() {
-        try {
-          const response = await fetch("/history/timelapse");
-          if (!response.ok) return;
-          const { days } = await response.json();
-          if (!days.length) return;
-          $("timelapse-day").replaceChildren(
-            ...days.map((day) => new Option(dateFormat.format(new Date(`${day}T00:00:00Z`)), day)),
-          );
-          $("timelapse").hidden = false;
-          await loadDay(days[0]);
-        } catch {}
+      function wallTime(time) {
+        const segment = segments.findLast((segment) => segment.start <= time) ?? segments[0];
+        return segment.at + (time - segment.start) * FRAMES_PER_SECOND;
       }
 
-      $("timelapse-day").addEventListener("change", (event) => loadDay(event.target.value));
-      $("timelapse-video").addEventListener("ended", () => {
-        if (playing < videos.length - 1) playVideo(playing + 1, true);
+      function streamEnd() {
+        const { seekable } = video;
+        return seekable.length ? seekable.end(seekable.length - 1) : 0;
+      }
+
+      function updateClock() {
+        if (!segments.length) return;
+        const time = video.currentTime,
+          date = new Date(wallTime(time) * 1000),
+          last = segments.at(-1);
+        $("player-clock").dateTime = date.toISOString();
+        $("player-date").textContent = dateFormat.format(date);
+        $("player-time").textContent = clockFormat.format(date);
+        $("scrubber").max = streamEnd();
+        if (!scrubbing) $("scrubber").value = time;
+        if (time > last.start + last.duration - 1 && !refreshing) {
+          refreshing = true;
+          loadSegments().finally(() => (refreshing = false));
+        }
+      }
+
+      function seek(time) {
+        video.currentTime = Math.max(0, Math.min(streamEnd() - 0.1, time));
+      }
+
+      function setRate(next) {
+        rate = next;
+        video.defaultPlaybackRate = video.playbackRate = rate;
+        document
+          .querySelectorAll("[data-rate]")
+          .forEach((button) => button.setAttribute("aria-pressed", button.dataset.rate === String(rate)));
+        $("speed-note").textContent = `An hour plays in ${(3600 / FRAMES_PER_SECOND / rate).toLocaleString()} seconds`;
+      }
+
+      function applyZoom() {
+        const size = stage.clientWidth;
+        panX = Math.min(0, Math.max(size - size * zoomScale, panX));
+        panY = Math.min(0, Math.max(size - size * zoomScale, panY));
+        video.style.transform = `translate(${panX}px, ${panY}px) scale(${zoomScale})`;
+        stage.style.cursor = zoomScale > 1 ? "grab" : "";
+        $("zoom-fit").textContent = zoomScale > 1 ? `${Math.round(zoomScale * 100)}%` : "Fit";
+      }
+
+      function zoomBy(factor, x = stage.clientWidth / 2, y = stage.clientHeight / 2) {
+        const next = Math.max(1, Math.min(32, zoomScale * factor));
+        panX = x - ((x - panX) * next) / zoomScale;
+        panY = y - ((y - panY) * next) / zoomScale;
+        zoomScale = next;
+        applyZoom();
+      }
+
+      function loadHls() {
+        if (window.Hls) return Promise.resolve();
+        return new Promise((resolve, reject) => {
+          const script = Object.assign(document.createElement("script"), HLS_SCRIPT, {
+            crossOrigin: "anonymous",
+            onload: resolve,
+            onerror: reject,
+          });
+          document.head.append(script);
+        });
+      }
+
+      function showPlayerError() {
+        $("player-status").textContent =
+          "This browser can’t play the timelapse. Try a recent version of Chrome, Edge, or Safari.";
+      }
+
+      async function openPlayer(from) {
+        playlistUrl = `/history/timelapse.m3u8?from=${from}`;
+        zoomScale = 1;
+        $("player-status").textContent = "Loading the timelapse…";
+        $("player").showModal();
+        applyZoom();
+        setRate(rate);
+        try {
+          await loadSegments();
+          if (video.canPlayType("application/vnd.apple.mpegurl")) video.src = playlistUrl;
+          else {
+            await loadHls();
+            if (!window.Hls.isSupported()) return showPlayerError();
+            hls = new window.Hls();
+            hls.on(window.Hls.Events.ERROR, (_, data) => data.fatal && showPlayerError());
+            hls.loadSource(playlistUrl);
+            hls.attachMedia(video);
+          }
+          const offset = Math.max(0, (from - segments[0].at) / FRAMES_PER_SECOND);
+          video.addEventListener(
+            "loadedmetadata",
+            () => {
+              // Backs up EXT-X-START for players that open at the beginning or the live edge.
+              if (Math.abs(video.currentTime - offset) > 1) video.currentTime = offset;
+              video.playbackRate = rate;
+              video.play().catch(() => {});
+            },
+            { once: true },
+          );
+        } catch {
+          showPlayerError();
+        }
+      }
+
+      $("play-timelapse").addEventListener("click", () => openPlayer(captures[selected]));
+      $("close-player").addEventListener("click", () => $("player").close());
+      $("player").addEventListener("close", () => {
+        video.pause();
+        hls?.destroy();
+        hls = null;
+        segments = [];
+        video.removeAttribute("src");
+        video.load();
       });
-      $("timelapse-video").addEventListener("error", () => {
-        $("video-error").hidden = false;
+      video.addEventListener("timeupdate", updateClock);
+      video.addEventListener("playing", () => ($("player-status").textContent = ""));
+      video.addEventListener("error", showPlayerError);
+      video.addEventListener("play", () => ($("toggle-play").textContent = "Pause"));
+      video.addEventListener("pause", () => ($("toggle-play").textContent = "Play"));
+      $("toggle-play").addEventListener("click", () => (video.paused ? video.play() : video.pause()));
+      $("back").addEventListener("click", () => seek(video.currentTime - SKIP));
+      $("forward").addEventListener("click", () => seek(video.currentTime + SKIP));
+      document
+        .querySelectorAll("[data-rate]")
+        .forEach((button) => button.addEventListener("click", () => setRate(Number(button.dataset.rate))));
+      $("scrubber").addEventListener("pointerdown", () => (scrubbing = true));
+      $("scrubber").addEventListener("change", () => (scrubbing = false));
+      $("scrubber").addEventListener("input", (event) => seek(Number(event.target.value)));
+      $("zoom-in").addEventListener("click", () => zoomBy(2));
+      $("zoom-out").addEventListener("click", () => zoomBy(0.5));
+      $("zoom-fit").addEventListener("click", () => zoomBy(1 / zoomScale));
+      $("player").addEventListener("keydown", (event) => {
+        if (event.target.matches("button, input")) return;
+        const actions = {
+          " ": () => (video.paused ? video.play() : video.pause()),
+          ArrowLeft: () => seek(video.currentTime - SKIP),
+          ArrowRight: () => seek(video.currentTime + SKIP),
+          "+": () => zoomBy(2),
+          "=": () => zoomBy(2),
+          "-": () => zoomBy(0.5),
+          0: () => zoomBy(1 / zoomScale),
+        };
+        if (!actions[event.key]) return;
+        event.preventDefault();
+        actions[event.key]();
       });
-      loadTimelapse();
+      stage.addEventListener(
+        "wheel",
+        (event) => {
+          event.preventDefault();
+          const box = stage.getBoundingClientRect();
+          zoomBy(Math.exp(-event.deltaY * 0.002), event.clientX - box.left, event.clientY - box.top);
+        },
+        { passive: false },
+      );
+      // One pointer pans; two pointers pinch to zoom around their midpoint.
+      const pointers = new Map();
+      stage.addEventListener("pointerdown", (event) => {
+        stage.setPointerCapture(event.pointerId);
+        pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      });
+      stage.addEventListener("pointermove", (event) => {
+        if (!pointers.has(event.pointerId)) return;
+        const before = [...pointers.values()];
+        pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        const after = [...pointers.values()];
+        const box = stage.getBoundingClientRect(),
+          middle = (points) => ({
+            x: (points[0].x + points.at(-1).x) / 2 - box.left,
+            y: (points[0].y + points.at(-1).y) / 2 - box.top,
+          }),
+          distance = (points) => Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+        const from = middle(before),
+          to = middle(after);
+        panX += to.x - from.x;
+        panY += to.y - from.y;
+        if (after.length === 2) zoomBy(distance(after) / distance(before), to.x, to.y);
+        else applyZoom();
+      });
+      for (const type of ["pointerup", "pointercancel"])
+        stage.addEventListener(type, (event) => pointers.delete(event.pointerId));
+      window.addEventListener("resize", applyZoom);
     </script>
   </body>
 </html>

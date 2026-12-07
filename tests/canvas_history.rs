@@ -15,7 +15,7 @@ fn history_app() -> Application {
         .with_services(|app| {
             app.singleton(async |_| Canvas::load().await);
             app.singleton(async |_| CanvasHistory::load().await);
-            app.singleton(async |_| Ok(CanvasTimelapse::default()));
+            app.singleton(async |_| CanvasTimelapse::load().await);
         })
         .with_routing(|routing, _| {
             routing.web(app::routes::web::routes);
@@ -442,7 +442,7 @@ async fn failed_png_and_index_writes_do_not_mark_changes_or_intervals_as_capture
 }
 
 #[laravel::test(app = history_app)]
-async fn timelapse_saves_full_color_hourly_videos_in_day_folders(app: Application) -> laravel::Result<()> {
+async fn timelapse_is_one_growing_full_color_stream_of_half_hour_segments(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
     let canvas = app.resolve::<Canvas>().await;
     let timelapse = app.resolve::<CanvasTimelapse>().await;
@@ -495,27 +495,64 @@ async fn timelapse_saves_full_color_hourly_videos_in_day_folders(app: Applicatio
             .all(|(&got, want)| got.abs_diff(want) <= 24),
         "single drawn pixel kept its color: {dot:?}"
     );
-    assert!(storage::exists("timelapse/2026-12-05/00-00-00.mp4").await?);
 
+    let second = first + 2;
     app.get("/history/timelapse")
         .await
         .assert_ok()
-        .assert_header("cache-control", "no-store")
-        .assert_json_path("days", ["2026-12-05", "2026-12-04"]);
-    app.get("/history/timelapse/days/2026-12-04")
+        .assert_json(json!({"from": first, "until": second + 1}));
+    let response = app.get(format!("/history/timelapse.m3u8?from={}", first + 1)).await;
+    response
+        .assert_ok()
+        .assert_header("content-type", "application/vnd.apple.mpegurl")
+        .assert_header("cache-control", "no-store");
+    let playlist = response.text();
+    let init: usize = playlist
+        .split("BYTERANGE=\"")
+        .nth(1)
+        .unwrap()
+        .split('@')
+        .next()
+        .unwrap()
+        .parse()?;
+    assert_eq!(
+        &video[init + 4..init + 8],
+        b"moof",
+        "the map range ends where the media starts"
+    );
+    let segment = |at: i64, extinf: &str, init: usize, size: usize| {
+        format!(
+            "#EXT-X-PROGRAM-DATE-TIME:{}\n#EXT-X-MAP:URI=\"/history/timelapse/segments/{at}\",BYTERANGE=\"{init}@0\"\n#EXTINF:{extinf},\n#EXT-X-BYTERANGE:{}@{init}\n/history/timelapse/segments/{at}\n",
+            Timestamp::from_second(at).unwrap(),
+            size - init
+        )
+    };
+    assert!(playlist.starts_with(&format!(
+        "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:60\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-START:TIME-OFFSET=0.033,PRECISE=YES\n{}#EXT-X-DISCONTINUITY\n#EXT-X-PROGRAM-DATE-TIME:2026-12-05T00:00:00Z\n",
+        segment(first, "0.067", init, video.len())
+    )));
+    assert!(playlist.ends_with(&format!("/history/timelapse/segments/{second}\n#EXT-X-ENDLIST\n")));
+    assert_eq!(CanvasTimelapse::load().await?.playlist(first + 1).await?, playlist);
+
+    app.get(format!("/history/timelapse.m3u8?from={second}"))
         .await
         .assert_ok()
-        .assert_json_path("videos", [first]);
-    app.get("/history/timelapse/days/2026-13-01").await.assert_not_found();
-    let redirect = app.get(format!("/history/timelapse/videos/{first}")).await;
-    redirect.assert_redirect();
-    let url = redirect.header("location").unwrap().to_owned();
-    app.get(url)
-        .header("range", "bytes=0-7")
+        .assert_see("#EXT-X-MEDIA-SEQUENCE:1\n")
+        .assert_dont_see(&format!("segments/{first}"));
+    app.get(format!("/history/timelapse.m3u8?from={}", second + 1))
+        .await
+        .assert_not_found();
+    app.get(format!("/history/timelapse/segments/{first}"))
+        .header("range", format!("bytes={init}-"))
         .await
         .assert_status(206)
-        .assert_header("content-range", &format!("bytes 0-7/{}", video.len()));
-    app.get(format!("/history/timelapse/videos/{}", first + 1))
+        .assert_header("content-type", "video/mp4")
+        .assert_header("cache-control", "public, max-age=31536000, immutable")
+        .assert_header(
+            "content-range",
+            &format!("bytes {init}-{}/{}", video.len() - 1, video.len()),
+        );
+    app.get(format!("/history/timelapse/segments/{}", first + 1))
         .await
         .assert_not_found();
     Ok(())

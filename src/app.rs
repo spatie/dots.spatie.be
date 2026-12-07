@@ -20,7 +20,7 @@ pub fn configure() -> ApplicationBuilder {
         .with_services(|app| {
             app.singleton(async |_| Canvas::load().await);
             app.singleton(async |_| CanvasHistory::load().await);
-            app.singleton(async |_| Ok(CanvasTimelapse::default()));
+            app.singleton(async |_| CanvasTimelapse::load().await);
             app.singleton(async |_| Moderation::load().await);
         })
         .booted(async |app| {

@@ -10,6 +10,6 @@ pub fn routes(route: &mut Router) {
     route.get("/history/captures", canvas_captures::index);
     route.get("/history/images/{captured_at}", canvas_captures::show);
     route.get("/history/timelapse", canvas_timelapse::index);
-    route.get("/history/timelapse/days/{day}", canvas_timelapse::day);
-    route.get("/history/timelapse/videos/{started_at}", canvas_timelapse::show);
+    route.get("/history/timelapse.m3u8", canvas_timelapse::playlist);
+    route.get("/history/timelapse/segments/{started_at}", canvas_timelapse::segment);
 }
