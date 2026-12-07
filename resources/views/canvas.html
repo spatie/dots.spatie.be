@@ -301,6 +301,10 @@
         background: var(--selected);
         opacity: 0.75;
       }
+      #viewport[data-tool="smudge"] #cursor {
+        border-radius: 50%;
+        background: transparent;
+      }
       #cursors {
         position: absolute;
         inset: 0;
@@ -1046,6 +1050,10 @@
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M2 12h20M5 5l14 14M5 19 19 5" /><circle cx="12" cy="12" r="4" /></svg>
                   <span>Radial</span>
                 </button>
+                <button id="smudge" aria-label="Smudge" aria-pressed="false" aria-describedby="tool-help">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11V5a2 2 0 0 1 4 0v5m0-1a2 2 0 0 1 4 0v3m0-1a2 2 0 0 1 4 0v4a7 7 0 0 1-7 7h-1a7 7 0 0 1-6-3l-3-5a2 2 0 0 1 3-2l2 2" /></svg>
+                  <span>Smudge</span>
+                </button>
               </div>
               <p id="tool-help">Drag on the board to draw freely.</p>
               <div class="motion-controls">
@@ -1068,7 +1076,7 @@
                   value="10"
                   aria-valuetext="10 pixels"
                 />
-                <div class="stroke-limits" aria-hidden="true"><span>1 px</span><span>20 px</span></div>
+                <div class="stroke-limits" aria-hidden="true"><span>1 px</span><span id="stroke-max">20 px</span></div>
             </section>
             <section id="color-panel" class="tool-panel" aria-label="Color">
               <div class="dock-heading"><h2>Pick a color</h2><span id="selection">Red</span></div>
@@ -1123,6 +1131,10 @@
             they do not move or transform existing drawings.
           </p>
           <p>
+            Smudge drags the colors under your brush along your stroke, with soft edges.
+            The stroke width sets its size, up to 40 px.
+          </p>
+          <p>
             Try Ball: drag to aim and release to leave a bouncing trail.
             Each ball stops within eight seconds. Stop motion ends your effects, not other
             players’ effects, and leaves the painted pixels in place.
@@ -1166,7 +1178,7 @@
     <noscript>This canvas needs JavaScript to connect and draw.</noscript>
     <script type="module">
       import { BrushMotion } from "/brush-motion.mjs?v=f440598ecd4a";
-      import { patternPoints, rainbowColor } from "/brush-patterns.mjs?v=d3ebaf0c03b5";
+      import { patternPoints, rainbowColor, smudge, smudgeDisc } from "/brush-patterns.mjs?v=6b8ff8157df2";
 
       const $ = (id) => document.getElementById(id);
       $("about-open").onclick = () => $("about").showModal();
@@ -1437,6 +1449,16 @@
         });
         target = point;
       }
+      function smear(point) {
+        if (!ready || !valid(point)) return;
+        if (outgoing.size + stroke.disc.length > 8192) flush();
+        if (outgoing.size + stroke.disc.length > 8192) {
+          feedback("Connection is slow. Wait for your stroke to finish sending.");
+          return;
+        }
+        smudge(point, stroke.disc, stroke.carried, (p) => (valid(p) ? pixels[p.y * size + p.x] : -1), paint);
+        target = point;
+      }
       function line(a, b, plot) {
         let x = a.x,
           y = a.y;
@@ -1630,6 +1652,11 @@
           screen: p,
           pan,
         };
+        if (tool === "smudge" && !pan) {
+          stroke.disc = smudgeDisc(strokeWidth);
+          stroke.carried = stroke.disc.map(() => -1);
+          smear(point);
+        }
         if (!pan && !ready) feedback("Not connected yet. Drawing will be ready shortly.", "error");
         presenceDirty = true;
         cursor();
@@ -1661,6 +1688,7 @@
             view.dataset.dragging = "true";
           } else if ((tool === "draw" || patternTools.includes(tool)) && valid(p) && valid(stroke.last))
             line(stroke.last, p, patternStamp);
+          else if (tool === "smudge" && valid(p) && valid(stroke.last)) line(stroke.last, p, smear);
           else if (tool === "line" && valid(p) && valid(stroke.start)) {
             preview.clearRect(0, 0, size, size);
             preview.fillStyle = cssColor(selected);
@@ -1689,6 +1717,8 @@
             line(stroke.start, p, stamp);
           else if (!stroke.pan && (tool === "draw" || patternTools.includes(tool)) && valid(p) && valid(stroke.last))
             line(stroke.last, p, patternStamp);
+          else if (!stroke.pan && tool === "smudge" && valid(p) && valid(stroke.last))
+            line(stroke.last, p, smear);
           if (!stroke.pan && tool === "ball" && valid(p) && valid(stroke.start)) {
             launch(stroke.start, p);
           } else if (!stroke.pan && ready) {
@@ -1745,6 +1775,7 @@
         } else if (event.key === "Enter") {
           event.preventDefault();
           if (tool === "ball") launch(target, target);
+          else if (tool === "smudge") feedback("Smudge needs a drag on the board.");
           else {
             patternStamp(target);
             feedback(`Painted ${target.x}, ${target.y}.`);
@@ -1785,12 +1816,19 @@
         rainbow: "Draw a trail that cycles through the rainbow.",
         mirror: "Draw on either side to paint its mirror image too.",
         radial: "Draw once, repeat in eight directions around the center.",
+        smudge: "Drag to push colors along. Width sets the size, up to 40 px.",
       };
       Object.keys(toolHelp).forEach(
         (id) =>
           ($(id).onclick = () => {
             tool = id;
             view.dataset.tool = id;
+            const maxWidth = id === "smudge" ? 40 : 20;
+            if (Number($("stroke-width").max) !== maxWidth) {
+              $("stroke-width").max = maxWidth;
+              $("stroke-max").textContent = `${maxWidth} px`;
+              $("stroke-width").dispatchEvent(new Event("input"));
+            }
             stroke = null;
             rainbowDistance = 0;
             rainbowLast = null;
