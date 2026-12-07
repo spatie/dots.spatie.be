@@ -1,4 +1,5 @@
 use app::services::canvas::{Canvas, PlacementError};
+use app::testing::inflate_snapshot;
 use futures_util::{SinkExt, StreamExt};
 use laravel::storage;
 use laravel::testing::prelude::*;
@@ -38,14 +39,14 @@ async fn rapid_cursor_updates_keep_the_latest_name_and_position(app: Application
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
     let server = tokio::spawn(async move { axum::serve(listener, app.into_router()).await });
-    let mut request = format!("ws://{address}/ws/rgb").into_client_request()?;
+    let mut request = format!("ws://{address}/ws/rgb-deflate").into_client_request()?;
     request
         .headers_mut()
         .insert("Origin", format!("http://{address}").parse()?);
     let (mut socket, _) = tokio_tungstenite::connect_async(request).await?;
 
     let initial = socket.next().await.unwrap()?;
-    assert!(matches!(initial, Message::Binary(bytes) if bytes.len() == 3_000_001));
+    assert!(matches!(initial, Message::Binary(bytes) if inflate_snapshot(&bytes).len() == 3_000_000));
     socket
         .feed(Message::Binary([63, 66, 15, 18, 171, 239].repeat(1024).into()))
         .await?;
@@ -87,9 +88,7 @@ async fn placements_are_batched_and_new_clients_receive_the_current_canvas(_app:
     storage::fake("local")?;
     let canvas = Canvas::load().await?;
     let (initial, _, mut changes) = canvas.subscribe().await;
-    assert_eq!(initial.len(), 3_000_001);
-    assert_eq!(initial[0], 0);
-    assert!(initial[1..].iter().all(|&byte| byte == 255));
+    assert!(inflate_snapshot(&initial).iter().all(|&byte| byte == 255));
 
     canvas.place(&[3, 2, 3, 18, 171, 239, 1, 1, 0, 0, 255, 1]).await?;
     canvas.place(&[3, 2, 3, 254, 0, 128]).await?;
@@ -101,9 +100,9 @@ async fn placements_are_batched_and_new_clients_receive_the_current_canvas(_app:
         &[1, 1, 1, 0, 0, 255, 1, 3, 2, 3, 254, 0, 128]
     );
 
-    let (snapshot, ..) = canvas.subscribe().await;
-    assert_eq!(&snapshot[772..775], &[0, 255, 1]);
-    assert_eq!(&snapshot[591_370..591_373], &[254, 0, 128]);
+    let snapshot = inflate_snapshot(&canvas.subscribe().await.0);
+    assert_eq!(&snapshot[771..774], &[0, 255, 1]);
+    assert_eq!(&snapshot[591_369..591_372], &[254, 0, 128]);
     Ok(())
 }
 
@@ -125,11 +124,11 @@ async fn strokes_are_unrestricted_and_invalid_batches_are_rejected_atomically(
     }
     canvas.place(&[63, 66, 15, 255, 254, 253]).await?;
     canvas.place(&vec![0; 6144]).await?;
-    let (snapshot, ..) = canvas.subscribe().await;
-    assert_eq!(&snapshot[1498..1501], &[18, 171, 239]);
-    assert_eq!(&snapshot[1501..1504], &[0, 0, 0]);
-    assert_eq!(&snapshot[1504..1507], &[255, 255, 255]);
-    assert_eq!(&snapshot[2_999_998..], &[255, 254, 253]);
+    let snapshot = inflate_snapshot(&canvas.subscribe().await.0);
+    assert_eq!(&snapshot[1497..1500], &[18, 171, 239]);
+    assert_eq!(&snapshot[1500..1503], &[0, 0, 0]);
+    assert_eq!(&snapshot[1503..1506], &[255, 255, 255]);
+    assert_eq!(&snapshot[2_999_997..], &[255, 254, 253]);
     Ok(())
 }
 
@@ -229,8 +228,8 @@ async fn snapshots_restore_pixels_and_corrupt_snapshots_are_not_silently_reset(
     canvas.place(&[232, 188, 2, 18, 171, 239]).await?;
     canvas.snapshot().await?;
     let restored = Canvas::load().await?;
-    let (snapshot, ..) = restored.subscribe().await;
-    assert_eq!(&snapshot[538_297..538_300], &[18, 171, 239]);
+    let snapshot = inflate_snapshot(&restored.subscribe().await.0);
+    assert_eq!(&snapshot[538_296..538_299], &[18, 171, 239]);
     let presence = restored.presence().await;
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&presence[1..])?["changed"],

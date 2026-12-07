@@ -123,8 +123,7 @@ async fn a_clear_broadcasts_and_persists_white_without_replaying_after_restart(
     app.command("canvas:moderate clear").await.assert_successful();
     moderation.refresh(&canvas, &history).await?;
     let clear = updates.recv().await?;
-    assert_eq!(clear[0], 0);
-    assert!(clear[1..].iter().all(|byte| *byte == 255));
+    assert!(app::testing::inflate_snapshot(&clear).iter().all(|byte| *byte == 255));
     assert!(Canvas::load().await?.pixels().await.iter().all(|byte| *byte == 255));
     canvas.place(&[8, 0, 0, 21, 43, 65]).await?;
     canvas.snapshot().await?;
@@ -150,7 +149,7 @@ async fn submissions_have_private_server_ip_evidence_and_bans_cover_existing_con
             async move { axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).await },
         );
     let make_request = || {
-        let mut request = format!("ws://{address}/ws/rgb").into_client_request().unwrap();
+        let mut request = format!("ws://{address}/ws/rgb-deflate").into_client_request().unwrap();
         request
             .headers_mut()
             .insert("Origin", format!("http://{address}").parse().unwrap());
