@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
 
 use axum::body::Bytes;
+use flate2::{Compression, write::ZlibEncoder};
 use laravel::storage;
 use serde_json::json;
 use tokio::sync::{Mutex, broadcast};
@@ -107,12 +109,11 @@ impl Canvas {
 
     // Read together under one lock so no queued cursor delta is older than the presence it follows.
     pub async fn subscribe(&self) -> (Bytes, Bytes, broadcast::Receiver<Bytes>) {
-        let state = self.state.lock().await;
-        let receiver = self.changes.subscribe();
-        let mut snapshot = Vec::with_capacity(1 + state.pixels.len());
-        snapshot.push(0);
-        snapshot.extend_from_slice(&state.pixels);
-        (snapshot.into(), state.presence(), receiver)
+        let (pixels, presence, receiver) = {
+            let state = self.state.lock().await;
+            (state.pixels.clone(), state.presence(), self.changes.subscribe())
+        };
+        (snapshot_message(&pixels), presence, receiver)
     }
 
     pub async fn pixels(&self) -> Vec<u8> {
@@ -142,9 +143,7 @@ impl Canvas {
             state.pixels.fill(255);
             state.pending.clear();
             state.changed += changed as u64;
-            let mut snapshot = vec![0];
-            snapshot.extend_from_slice(&state.pixels);
-            let _ = self.changes.send(snapshot.into());
+            let _ = self.changes.send(snapshot_message(&state.pixels));
         }
         self.snapshot().await
     }
@@ -273,6 +272,12 @@ impl Canvas {
         tracing::info!(changed, "Saved canvas snapshot");
         Ok(())
     }
+}
+
+fn snapshot_message(pixels: &[u8]) -> Bytes {
+    let mut encoder = ZlibEncoder::new(vec![0], Compression::fast());
+    encoder.write_all(pixels).expect("Writing to memory cannot fail");
+    encoder.finish().expect("Writing to memory cannot fail").into()
 }
 
 async fn load_palette_canvas() -> laravel::Result<(Vec<u8>, u64)> {

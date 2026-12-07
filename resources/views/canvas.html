@@ -1580,14 +1580,23 @@
       function connect() {
         if (!active) return;
         socket = new WebSocket(
-          `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/rgb`,
+          `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/rgb-deflate`,
         );
         socket.binaryType = "arraybuffer";
-        socket.onmessage = ({ data }) => {
-          const bytes = new Uint8Array(data);
-          if (bytes[0] === 0 && bytes.length === size * size * 3 + 1) {
-            for (let index = 0, i = 1; index < pixels.length; index++, i += 3)
-              pixels[index] = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
+        // Snapshots inflate asynchronously, so later messages wait for them to keep their order.
+        let received = Promise.resolve();
+        socket.onmessage = ({ data, target }) => {
+          received = received
+            .then(() => target.readyState === WebSocket.OPEN && receive(new Uint8Array(data)))
+            .catch(() => target.close());
+        };
+        async function receive(bytes) {
+          if (bytes[0] === 0) {
+            const stream = new Blob([bytes.subarray(1)]).stream().pipeThrough(new DecompressionStream("deflate"));
+            const rgb = new Uint8Array(await new Response(stream).arrayBuffer());
+            if (rgb.length !== size * size * 3) throw new Error("Invalid snapshot");
+            for (let index = 0, i = 0; index < pixels.length; index++, i += 3)
+              pixels[index] = (rgb[i] << 16) | (rgb[i + 1] << 8) | rgb[i + 2];
             outgoing.clear();
             render();
             ready = true;
@@ -1634,7 +1643,7 @@
             presenceDirty = true;
             drawVisitors();
           }
-        };
+        }
         socket.onclose = () => {
           ready = false;
           stopMotion();

@@ -16,3 +16,16 @@ pub fn configure() -> ApplicationBuilder {
         ("SESSION_DRIVER", "cookie"),
     ])
 }
+
+/// Decompress a snapshot message into its RGB pixels.
+pub fn inflate_snapshot(message: &[u8]) -> Vec<u8> {
+    use std::io::Read;
+
+    assert_eq!(message[0], 0, "Not a snapshot message");
+    let mut pixels = Vec::new();
+    flate2::read::ZlibDecoder::new(&message[1..])
+        .read_to_end(&mut pixels)
+        .expect("Snapshot is not valid zlib data");
+    assert_eq!(pixels.len(), crate::services::canvas::SIZE.pow(2) * 3);
+    pixels
+}

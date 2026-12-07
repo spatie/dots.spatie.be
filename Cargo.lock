@@ -754,6 +754,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "flareapp",
+ "flate2",
  "futures-util",
  "laravel-rust",
  "mimalloc",
