@@ -1,6 +1,6 @@
 use std::io::Cursor;
 
-use app::services::{canvas::Canvas, canvas_history::CanvasHistory};
+use app::services::{canvas::Canvas, canvas_history::CanvasHistory, canvas_timelapse::CanvasTimelapse};
 use laravel::{storage, testing::prelude::*, time::Timestamp};
 
 fn history_app() -> Application {
@@ -15,6 +15,7 @@ fn history_app() -> Application {
         .with_services(|app| {
             app.singleton(async |_| Canvas::load().await);
             app.singleton(async |_| CanvasHistory::load().await);
+            app.singleton(async |_| Ok(CanvasTimelapse::default()));
         })
         .with_routing(|routing, _| {
             routing.web(app::routes::web::routes);
@@ -437,5 +438,85 @@ async fn failed_png_and_index_writes_do_not_mark_changes_or_intervals_as_capture
     app.travel(30.minutes());
     history.capture(&canvas).await?;
     assert_eq!(history.page(1).await["total"], 2);
+    Ok(())
+}
+
+#[laravel::test(app = history_app)]
+async fn timelapse_saves_full_color_hourly_videos_in_day_folders(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let canvas = app.resolve::<Canvas>().await;
+    let timelapse = app.resolve::<CanvasTimelapse>().await;
+    app.travel_to("2026-12-04T23:59:58Z".parse::<Timestamp>()?);
+    let first = laravel::now().timestamp().as_second();
+    timelapse.record(&canvas).await?;
+    canvas.place(&[3, 2, 3, 18, 171, 239]).await?;
+    app.travel(1.second());
+    timelapse.record(&canvas).await?;
+    app.travel(1.second());
+    timelapse.record(&canvas).await?;
+    timelapse.finish().await?;
+
+    let video = storage::get("timelapse/2026-12-04/23-59-58.mp4").await?;
+    let path = std::env::temp_dir().join(format!("dots-timelapse-test-{}.mp4", std::process::id()));
+    std::fs::write(&path, &video)?;
+    let probe = std::process::Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-count_frames",
+            "-show_entries",
+            "stream=width,height,pix_fmt,nb_read_frames",
+        ])
+        .args(["-of", "csv=p=0"])
+        .arg(&path)
+        .output()?;
+    assert_eq!(String::from_utf8(probe.stdout)?.trim(), "1000,1000,yuv444p,2");
+    let last = std::process::Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-i"])
+        .arg(&path)
+        .args([
+            "-vf",
+            "select=eq(n\\,1)",
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ])
+        .output()?
+        .stdout;
+    std::fs::remove_file(&path)?;
+    let dot = &last[591_369..591_372];
+    assert!(
+        dot.iter()
+            .zip([18, 171, 239])
+            .all(|(&got, want)| got.abs_diff(want) <= 24),
+        "single drawn pixel kept its color: {dot:?}"
+    );
+    assert!(storage::exists("timelapse/2026-12-05/00-00-00.mp4").await?);
+
+    app.get("/history/timelapse")
+        .await
+        .assert_ok()
+        .assert_header("cache-control", "no-store")
+        .assert_json_path("days", ["2026-12-05", "2026-12-04"]);
+    app.get("/history/timelapse/days/2026-12-04")
+        .await
+        .assert_ok()
+        .assert_json_path("videos", [first]);
+    app.get("/history/timelapse/days/2026-13-01").await.assert_not_found();
+    let redirect = app.get(format!("/history/timelapse/videos/{first}")).await;
+    redirect.assert_redirect();
+    let url = redirect.header("location").unwrap().to_owned();
+    app.get(url)
+        .header("range", "bytes=0-7")
+        .await
+        .assert_status(206)
+        .assert_header("content-range", &format!("bytes 0-7/{}", video.len()));
+    app.get(format!("/history/timelapse/videos/{}", first + 1))
+        .await
+        .assert_not_found();
     Ok(())
 }

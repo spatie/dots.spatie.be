@@ -216,7 +216,8 @@
         align-items: baseline;
         margin: 6px 0 0;
       }
-      #selected-time {
+      #selected-time,
+      #timelapse-time {
         font-size: 52px;
         letter-spacing: -0.07em;
         line-height: 1.4;
@@ -288,7 +289,7 @@
         font-size: 18px;
         letter-spacing: -0.04em;
       }
-      #count {
+      .count {
         color: var(--muted);
         font-size: 11px;
         font-weight: 400;
@@ -372,6 +373,46 @@
         text-align: center;
         font-variant-numeric: tabular-nums;
       }
+      .timelapse .viewer {
+        margin-top: 20px;
+      }
+      .print video {
+        display: block;
+        width: 100%;
+        max-width: 500px;
+        height: auto;
+        aspect-ratio: 1;
+        image-rendering: pixelated;
+        background: white;
+        box-shadow: 0 0 0 1px #28352d20;
+      }
+      #timelapse-day {
+        min-height: 44px;
+        padding: 0 12px;
+        border: 1px solid var(--border);
+        background: var(--panel);
+        font: inherit;
+        font-size: 11px;
+        color: inherit;
+      }
+      .hours {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 6px;
+        width: 100%;
+      }
+      .hours button {
+        min-height: 36px;
+        padding: 0;
+        border: 1px solid var(--border);
+        background: none;
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+      }
+      .hours button[aria-pressed="true"] {
+        background: var(--ink);
+        color: var(--panel);
+      }
       .notice {
         border: 1px dashed var(--border);
         text-align: center;
@@ -409,7 +450,8 @@
       #feedback:empty {
         display: none;
       }
-      #image-error {
+      #image-error,
+      #video-error {
         position: absolute;
         inset: 28px;
         background: var(--panel);
@@ -418,7 +460,8 @@
         padding: 24px;
         text-align: center;
       }
-      #image-error p {
+      #image-error p,
+      #video-error p {
         max-width: 32ch;
       }
       footer {
@@ -444,7 +487,8 @@
         .action:hover {
           background: #ffef83;
         }
-        .stepper button:hover:not(:disabled) {
+        .stepper button:hover:not(:disabled),
+        .hours button:hover:not([aria-pressed="true"]) {
           background: #e7ecd9;
         }
         .capture:hover img {
@@ -531,7 +575,11 @@
           column-gap: 20px;
           align-items: start;
         }
-        #selected-at {
+        .hours {
+          grid-column: 1 / -1;
+        }
+        #selected-at,
+        #timelapse-at {
           grid-column: 1 / -1;
           display: flex;
           flex-wrap: wrap;
@@ -539,10 +587,12 @@
           align-items: baseline;
           column-gap: 16px;
         }
-        #selected-date {
+        #selected-date,
+        #timelapse-date {
           font-size: 12px;
         }
-        #selected-time {
+        #selected-time,
+        #timelapse-time {
           font-size: 32px;
         }
         .clock {
@@ -581,7 +631,7 @@
           gap: 4px;
           font-size: 17px;
         }
-        #count {
+        .count {
           margin: 0;
         }
         .thumb-time {
@@ -688,9 +738,38 @@
           <a class="action draw" href="/">Back to drawing <span aria-hidden="true">↗</span></a>
         </div>
       </section>
+      <section class="archive timelapse" id="timelapse" aria-labelledby="timelapse-title" hidden>
+        <div class="archive-heading">
+          <h2 id="timelapse-title">
+            Timelapse <span class="count">One frame per second, played at 30× speed</span>
+          </h2>
+          <select id="timelapse-day" aria-label="Day"></select>
+        </div>
+        <div class="viewer">
+          <figure class="print">
+            <video id="timelapse-video" width="500" height="500" controls muted playsinline preload="metadata"></video>
+            <div id="video-error" role="alert" hidden>
+              <p>This browser can’t play the video. Download the MP4 to watch it.</p>
+            </div>
+          </figure>
+          <div class="details">
+            <time id="timelapse-at"
+              ><span id="timelapse-date"></span
+              ><span class="clock"
+                ><span id="timelapse-time"></span><span class="zone">UTC</span></span
+              ></time
+            >
+            <div class="capture-info">
+              <p>Each hour is a 2-minute video. The next hour plays automatically.</p>
+            </div>
+            <div class="hours" id="timelapse-hours" role="group" aria-label="Hours"></div>
+            <a class="download" id="timelapse-download" download>Download MP4 ↓</a>
+          </div>
+        </div>
+      </section>
       <section class="archive" id="archive" aria-labelledby="archive-title" hidden>
         <div class="archive-heading">
-          <h2 id="archive-title">Saved captures <span id="count"></span></h2>
+          <h2 id="archive-title">Saved captures <span class="count" id="count"></span></h2>
           <button class="text-button" id="refresh" type="button">Refresh</button>
         </div>
         <div id="days"></div>
@@ -707,7 +786,7 @@
         </p></noscript
       >
       <footer>
-        <p>Kept for six months. All times UTC.</p>
+        <p>Captures are kept for six months, timelapse videos for good. All times UTC.</p>
         <a href="https://github.com/spatie/dots.spatie.be" target="_blank" rel="noopener noreferrer"
           >On GitHub. PRs welcome. ↗</a
         >
@@ -891,6 +970,76 @@
         $("selected-image").src = imageUrl(captures[selected]);
       });
       load();
+
+      let videos = [],
+        playing = 0;
+      const videoUrl = (at) => `/history/timelapse/videos/${at}`;
+
+      function playVideo(index, autoplay = false) {
+        playing = index;
+        const at = videos[index],
+          date = new Date(at * 1000);
+        $("video-error").hidden = true;
+        $("timelapse-video").src = videoUrl(at);
+        $("timelapse-video").setAttribute(
+          "aria-label",
+          `Dots canvas timelapse on ${dateFormat.format(date)} from ${timeFormat.format(date)} UTC`,
+        );
+        $("timelapse-at").dateTime = date.toISOString();
+        $("timelapse-date").textContent = dateFormat.format(date);
+        $("timelapse-time").textContent = timeFormat.format(date);
+        $("timelapse-download").href = videoUrl(at);
+        $("timelapse-download").download =
+          `dots-${date.toISOString().slice(0, 19).replaceAll(":", "-")}.mp4`;
+        document
+          .querySelectorAll("#timelapse-hours button")
+          .forEach((button) => button.setAttribute("aria-pressed", button.dataset.at === String(at)));
+        if (autoplay) $("timelapse-video").play().catch(() => {});
+      }
+
+      async function loadDay(day) {
+        try {
+          const response = await fetch(`/history/timelapse/days/${day}`);
+          if (!response.ok) throw new Error(`Timelapse returned ${response.status}`);
+          videos = (await response.json()).videos;
+          $("timelapse-hours").replaceChildren(
+            ...videos.map((at) => {
+              const button = document.createElement("button");
+              button.type = "button";
+              button.dataset.at = at;
+              button.textContent = timeFormat.format(new Date(at * 1000));
+              button.addEventListener("click", () => playVideo(videos.indexOf(at), true));
+              return button;
+            }),
+          );
+          if (videos.length) playVideo(0);
+        } catch {
+          $("feedback").textContent = "Couldn’t load the timelapse. Refresh the page to try again.";
+        }
+      }
+
+      async function loadTimelapse() {
+        try {
+          const response = await fetch("/history/timelapse");
+          if (!response.ok) return;
+          const { days } = await response.json();
+          if (!days.length) return;
+          $("timelapse-day").replaceChildren(
+            ...days.map((day) => new Option(dateFormat.format(new Date(`${day}T00:00:00Z`)), day)),
+          );
+          $("timelapse").hidden = false;
+          await loadDay(days[0]);
+        } catch {}
+      }
+
+      $("timelapse-day").addEventListener("change", (event) => loadDay(event.target.value));
+      $("timelapse-video").addEventListener("ended", () => {
+        if (playing < videos.length - 1) playVideo(playing + 1, true);
+      });
+      $("timelapse-video").addEventListener("error", () => {
+        $("video-error").hidden = false;
+      });
+      loadTimelapse();
     </script>
   </body>
 </html>
