@@ -1,6 +1,7 @@
-use std::{path::PathBuf, process::Stdio};
+use std::process::Stdio;
 
 use laravel::{
+    config::filesystems::LocalDisk,
     storage,
     stream::TryStreamExt,
     time::{Timestamp, ToSpan, civil, tz::TimeZone},
@@ -133,14 +134,19 @@ impl State {
                 self.unsaved.push(segment.started_at);
             } else {
                 tracing::error!(started_at = segment.started_at, %status, "FFmpeg failed to finish a timelapse video");
-                let _ = tokio::fs::remove_file(local_path(segment.started_at)).await;
+                let _ = tokio::fs::remove_file(std::env::temp_dir().join(file_name(segment.started_at))).await;
             }
         }
 
         while let Some(&started_at) = self.unsaved.first() {
-            let file = local_path(started_at);
-            storage::put(&storage_path(started_at)?, tokio::fs::read(&file).await?).await?;
-            tokio::fs::remove_file(&file).await?;
+            // Streams the file instead of holding a busy hour's tens of megabytes in memory.
+            storage::build(LocalDisk::new(std::env::temp_dir()))?
+                .move_to_disk_as(
+                    &storage::default_disk()?,
+                    &file_name(started_at),
+                    &storage_path(started_at)?,
+                )
+                .await?;
             self.unsaved.remove(0);
             tracing::info!(started_at, "Saved canvas timelapse video");
         }
@@ -177,7 +183,7 @@ fn start(started_at: i64) -> laravel::Result<Segment> {
         // 4:4:4 keeps single-pixel colors sharp; one keyframe per 30 minutes keeps quiet hours small.
         .args(["-crf", "20", "-pix_fmt", "yuv444p", "-g", "1800", "-threads", "1"])
         .args(["-movflags", "+faststart"])
-        .arg(local_path(started_at))
+        .arg(std::env::temp_dir().join(file_name(started_at)))
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .kill_on_drop(true)
@@ -185,8 +191,8 @@ fn start(started_at: i64) -> laravel::Result<Segment> {
     Ok(Segment { started_at, encoder })
 }
 
-fn local_path(started_at: i64) -> PathBuf {
-    std::env::temp_dir().join(format!("dots-timelapse-{}-{started_at}.mp4", std::process::id()))
+fn file_name(started_at: i64) -> String {
+    format!("dots-timelapse-{}-{started_at}.mp4", std::process::id())
 }
 
 fn storage_path(started_at: i64) -> laravel::Result<String> {
