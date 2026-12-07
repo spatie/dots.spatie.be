@@ -1317,6 +1317,30 @@
         });
         context.putImageData(image, 0, 0);
       }
+      let dirty = null;
+      function present() {
+        const { left, top, right, bottom } = dirty;
+        dirty = null;
+        context.putImageData(image, 0, 0, left, top, right - left + 1, bottom - top + 1);
+      }
+      function setPixel(index, color) {
+        pixels[index] = color;
+        const offset = index * 4;
+        image.data[offset] = color >> 16;
+        image.data[offset + 1] = (color >> 8) & 255;
+        image.data[offset + 2] = color & 255;
+        const x = index % size,
+          y = (index - x) / size;
+        if (!dirty) {
+          dirty = { left: x, top: y, right: x, bottom: y };
+          requestAnimationFrame(present);
+          return;
+        }
+        dirty.left = Math.min(dirty.left, x);
+        dirty.top = Math.min(dirty.top, y);
+        dirty.right = Math.max(dirty.right, x);
+        dirty.bottom = Math.max(dirty.bottom, y);
+      }
       function world(point) {
         return { x: (point.x - offsetX) / scale, y: (point.y - offsetY) / scale };
       }
@@ -1415,10 +1439,8 @@
         if (!ready || !valid(p)) return;
         const index = p.y * size + p.x;
         if (pixels[index] === color) return;
-        pixels[index] = color;
+        setPixel(index, color);
         outgoing.set(index, color);
-        context.fillStyle = cssColor(color);
-        context.fillRect(p.x, p.y, 1, 1);
       }
       function stamp(p, plot = paint, width = strokeWidth) {
         if (!valid(p)) return;
@@ -1581,9 +1603,7 @@
             for (let i = 1; i + 5 < bytes.length; i += 6) {
               const index = bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16);
               if (outgoing.has(index)) continue;
-              pixels[index] = (bytes[i + 3] << 16) | (bytes[i + 4] << 8) | bytes[i + 5];
-              context.fillStyle = cssColor(pixels[index]);
-              context.fillRect(index % size, Math.floor(index / size), 1, 1);
+              setPixel(index, (bytes[i + 3] << 16) | (bytes[i + 4] << 8) | bytes[i + 5]);
             }
           } else if (bytes[0] === 2) {
             pendingAcks = Math.max(0, pendingAcks - 1);
