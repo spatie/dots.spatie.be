@@ -1,3 +1,4 @@
+use axum::response::Html;
 use laravel::prelude::*;
 use serde_json::json;
 
@@ -8,10 +9,19 @@ pub struct PlaylistQuery {
     from: i64,
 }
 
+pub async fn show() -> Html<&'static str> {
+    Html(include_str!("../../../resources/views/timelapse.html"))
+}
+
 pub async fn index(timelapse: Inject<CanvasTimelapse>) -> Response {
-    let span = timelapse.span().await;
-    Json(json!({"from": span.map(|span| span.0), "until": span.map(|span| span.1)}))
-        .with_header("cache-control", "no-store")
+    let spans = timelapse.spans().await;
+    Json(json!({
+        "from": spans.first().map(|span| span.0),
+        "until": spans.last().map(|span| span.1),
+        "spans": spans,
+        "now": laravel::now().timestamp().as_second(),
+    }))
+    .with_header("cache-control", "no-store")
 }
 
 pub async fn playlist(

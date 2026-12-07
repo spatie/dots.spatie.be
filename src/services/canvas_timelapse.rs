@@ -10,12 +10,12 @@ use tokio::{
 
 use super::canvas::{Canvas, SIZE};
 
-const SEGMENT_SECONDS: i64 = 1800;
+const SEGMENT_SECONDS: i64 = 600;
 const PLAYBACK_FPS: u32 = 30;
 const INDEX: &str = "timelapse/index-v1.json";
 const PATH_FORMAT: &str = "timelapse/%Y-%m-%d/%H-%M-%S.mp4";
-// A week of segments keeps playlists small however long the archive grows.
-const PLAYLIST_SEGMENTS: usize = 7 * 48;
+// Two days of segments keeps playlists small however long the archive grows.
+const PLAYLIST_SEGMENTS: usize = 2 * 144;
 
 pub struct CanvasTimelapse {
     state: Mutex<State>,
@@ -58,7 +58,7 @@ impl CanvasTimelapse {
         })
     }
 
-    /// Adds the current board as one frame, after saving the previous segment once its half hour ends.
+    /// Adds the current board as one frame, after saving the previous segment once its 10 minutes end.
     pub async fn record(&self, canvas: &Canvas) -> laravel::Result<()> {
         let now = laravel::now().timestamp().as_second();
         let mut guard = self.state.lock().await;
@@ -104,12 +104,19 @@ impl CanvasTimelapse {
         self.state.lock().await.finish().await
     }
 
-    /// The first and last second the saved stream covers.
-    pub async fn span(&self) -> Option<(i64, i64)> {
+    /// The stretches of time the saved stream covers, joining segments that follow each other
+    /// within a minute, so only real interruptions such as restarts show up as gaps.
+    pub async fn spans(&self) -> Vec<(i64, i64)> {
         let state = self.state.lock().await;
-        let first = state.segments.first()?;
-        let last = state.segments.last()?;
-        Some((first.0, last.0 + i64::from(last.1)))
+        let mut spans: Vec<(i64, i64)> = Vec::new();
+        for &Segment(started_at, frames, ..) in &state.segments {
+            let ends_at = started_at + i64::from(frames);
+            match spans.last_mut() {
+                Some(span) if started_at - span.1 <= 60 => span.1 = ends_at,
+                _ => spans.push((started_at, ends_at)),
+            }
+        }
+        spans
     }
 
     /// An HLS playlist of the stream so far, starting at the segment that shows `from`. It is
@@ -126,9 +133,14 @@ impl CanvasTimelapse {
 
         // Players that support it start at `from` instead of the segment's start.
         let offset = (from - state.segments[start].0).max(0) as f64 / f64::from(PLAYBACK_FPS);
+        // Older segments are longer, so the target follows the longest one listed.
+        let target = state.segments[start..end]
+            .iter()
+            .map(|segment| segment.1.div_ceil(PLAYBACK_FPS))
+            .max()
+            .unwrap_or(1);
         let mut playlist = format!(
-            "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:{}\n#EXT-X-MEDIA-SEQUENCE:{start}\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-START:TIME-OFFSET={offset:.3},PRECISE=YES\n",
-            SEGMENT_SECONDS / i64::from(PLAYBACK_FPS)
+            "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:{target}\n#EXT-X-MEDIA-SEQUENCE:{start}\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-START:TIME-OFFSET={offset:.3},PRECISE=YES\n"
         );
         for (index, &Segment(started_at, frames, init, size)) in state.segments[start..end].iter().enumerate() {
             let uri = format!("/history/timelapse/segments/{started_at}");

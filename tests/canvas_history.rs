@@ -443,7 +443,7 @@ async fn failed_png_and_index_writes_do_not_mark_changes_or_intervals_as_capture
 }
 
 #[laravel::test(app = history_app)]
-async fn timelapse_is_one_growing_full_color_stream_of_half_hour_segments(app: Application) -> laravel::Result<()> {
+async fn timelapse_is_one_growing_full_color_stream_of_10_minute_segments(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
     let canvas = app.resolve::<Canvas>().await;
     let timelapse = app.resolve::<CanvasTimelapse>().await;
@@ -498,10 +498,12 @@ async fn timelapse_is_one_growing_full_color_stream_of_half_hour_segments(app: A
     );
 
     let second = first + 2;
-    app.get("/history/timelapse")
-        .await
-        .assert_ok()
-        .assert_json(json!({"from": first, "until": second + 1}));
+    app.get("/history/timelapse").await.assert_ok().assert_json(json!({
+        "from": first,
+        "until": second + 1,
+        "spans": [[first, second + 1]],
+        "now": second,
+    }));
     let response = app.get(format!("/history/timelapse.m3u8?from={}", first + 1)).await;
     response
         .assert_ok()
@@ -529,7 +531,7 @@ async fn timelapse_is_one_growing_full_color_stream_of_half_hour_segments(app: A
         )
     };
     assert!(playlist.starts_with(&format!(
-        "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:60\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-START:TIME-OFFSET=0.033,PRECISE=YES\n{}#EXT-X-DISCONTINUITY\n#EXT-X-PROGRAM-DATE-TIME:2026-12-05T00:00:00Z\n",
+        "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-START:TIME-OFFSET=0.033,PRECISE=YES\n{}#EXT-X-DISCONTINUITY\n#EXT-X-PROGRAM-DATE-TIME:2026-12-05T00:00:00Z\n",
         segment(first, "0.067", init, video.len())
     )));
     assert!(playlist.ends_with(&format!("/history/timelapse/segments/{second}\n#EXT-X-ENDLIST\n")));
@@ -557,5 +559,14 @@ async fn timelapse_is_one_growing_full_color_stream_of_half_hour_segments(app: A
     app.get(format!("/history/timelapse/segments/{}", first + 1))
         .await
         .assert_not_found();
+
+    app.travel(10.minutes());
+    let resumed = laravel::now().timestamp().as_second();
+    timelapse.record(&canvas).await?;
+    timelapse.finish().await?;
+    app.get("/history/timelapse")
+        .await
+        .assert_json_path("spans", json!([[first, second + 1], [resumed, resumed + 1]]));
+    app.get("/timelapse").await.assert_ok().assert_see("Timelapse");
     Ok(())
 }
