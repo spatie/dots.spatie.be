@@ -28,7 +28,10 @@ pub fn configure() -> ApplicationBuilder {
             Ok(())
         })
         .with_routing(|routing, _| {
-            routing.web(routes::web::routes).health("/up");
+            routing
+                .web(routes::web::routes)
+                .routes(routes::web::files)
+                .health("/up");
         })
         .with_commands(|commands, _| {
             commands.add::<moderation::moderate>();

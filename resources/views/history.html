@@ -1094,9 +1094,18 @@
         panX = 0,
         panY = 0;
 
+      // Captures newer than the last saved segment play its last hour instead.
+      function playFrom() {
+        const at = captures[selected];
+        return at < span.until ? at : Math.max(span.from, span.until - 60 * 60);
+      }
+
       function updatePlayButton() {
         const at = captures[selected];
-        $("play-timelapse").hidden = !span || at < span.from || at >= span.until;
+        $("play-timelapse").hidden = !span || at < span.from;
+        if (span)
+          $("play-timelapse").textContent =
+            at < span.until ? "▶ Play timelapse from here" : "▶ Play the last hour";
       }
 
       fetch("/history/timelapse")
@@ -1231,7 +1240,7 @@
         }
       }
 
-      $("play-timelapse").addEventListener("click", () => openPlayer(captures[selected]));
+      $("play-timelapse").addEventListener("click", () => openPlayer(playFrom()));
       $("close-player").addEventListener("click", () => $("player").close());
       $("player").addEventListener("close", () => {
         video.pause();

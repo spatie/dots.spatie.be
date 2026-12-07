@@ -18,7 +18,7 @@ fn history_app() -> Application {
             app.singleton(async |_| CanvasTimelapse::load().await);
         })
         .with_routing(|routing, _| {
-            routing.web(app::routes::web::routes);
+            routing.web(app::routes::web::routes).routes(app::routes::web::files);
         })
         .create()
 }
@@ -67,7 +67,8 @@ async fn captures_keep_exact_pixels_across_midnight_and_restarts(app: Applicatio
         .await
         .assert_ok()
         .assert_header("content-type", "image/png")
-        .assert_header("cache-control", "public, max-age=31536000, immutable");
+        .assert_header("cache-control", "public, max-age=31536000, immutable")
+        .assert_header_missing("set-cookie");
     app.get(format!("/history/images/{}", first + 2))
         .await
         .assert_not_found();
@@ -548,6 +549,7 @@ async fn timelapse_is_one_growing_full_color_stream_of_half_hour_segments(app: A
         .assert_status(206)
         .assert_header("content-type", "video/mp4")
         .assert_header("cache-control", "public, max-age=31536000, immutable")
+        .assert_header_missing("set-cookie")
         .assert_header(
             "content-range",
             &format!("bytes {init}-{}/{}", video.len() - 1, video.len()),
