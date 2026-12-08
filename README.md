@@ -26,7 +26,7 @@ The brush tests need Node.js 18+ and no npm packages.
 ## How it works
 
 - One process owns a 1,000 × 1,000 RGB array, using 3 MB for pixel data regardless of how many different colors are used. The UI has 16 preset colors and a native picker for all 16,777,216 RGB colors. On the first boot without a v3 snapshot, the v2 palette snapshot is converted to RGB with its change counter preserved. If only the original 500 × 500 v1 drawing exists, it is centered on the larger board. Both older snapshots are left untouched.
-- `/ws/rgb-deflate` sends a zlib-compressed binary snapshot on connect, then broadcasts changes every 25 ms. The browser inflates it with the built-in `DecompressionStream`. Repeated changes to one pixel in a batch collapse to the last color. Each format change gets a new endpoint so older open tabs never misread messages; those tabs need a reload after deployment.
+- `/ws/rgb-runs` sends a zlib-compressed binary snapshot on connect, then broadcasts changes every 25 ms as zlib-compressed runs of neighboring pixels, which makes busy broadcasts 3.5 to 27 times smaller than six bytes per pixel. The server compresses each batch once and sends the same bytes to every connection, and the browser inflates both with the built-in `DecompressionStream`. Repeated changes to one pixel in a batch collapse to the last color. The compressed snapshot is cached until a pixel changes, so a wave of new or lagging connections shares one compression, which runs off the async workers. Each format change gets a new endpoint so older open tabs never misread messages. Tabs loaded before `/ws/rgb-runs` temporarily keep working on `/ws/rgb-deflate`, which still sends six-byte batches.
 - Freehand drawing and straight lines have no pixel cooldown. The browser interpolates continuous strokes and sends compact batches of up to 1,024 pixels once per animation frame, with immediate local feedback.
 - Names and cursor positions are shared over the same WebSocket, updated at most 20 times per second. The online count measures connected tabs, not unique people. Names are unverified, limited to 24 characters, and remembered in the browser.
 - Live stats show the connected player count and total pixel color changes. Erasing counts as a change; repainting the same color does not. The change counter starts at zero when introduced and is saved atomically with the pixels in the v3 snapshot's eight-byte header.
@@ -51,7 +51,7 @@ All indices are row-major (`y * 1000 + x`), unsigned, little-endian. Colors are 
 | Client → server (binary) | Repeated three-byte pixel indices and three-byte RGB colors, 6–6,144 bytes |
 | Client → server (text) | JSON `{name, x, y, color}`; null coordinates hide a cursor |
 | Snapshot | `0`, then 3,000,000 RGB bytes compressed with zlib |
-| Batch | `1`, then repeated three-byte indices and three-byte RGB colors |
+| Batch | `1`, then zlib-compressed runs: for each run of consecutive indices, a LEB128 varint gap from the end of the previous run (from 0 for the first), a varint length, then that many three-byte RGB colors |
 | Placement acknowledgement | `2` |
 | Presence and stats | `3`, then UTF-8 JSON `{visitors: [{id, name, x, y, color}], changed}`; sent on connect and when someone joins, leaves, or changes name or color |
 | Connection identity | `4`, then a four-byte connection ID |

@@ -17,6 +17,9 @@ const SNAPSHOT: &str = "canvas-v3.bin";
 pub struct Canvas {
     state: Mutex<State>,
     changes: broadcast::Sender<Bytes>,
+    // Tabs loaded before `/ws/rgb-runs` still decode six-byte batches. Remove once they have reloaded.
+    legacy_changes: broadcast::Sender<Bytes>,
+    snapshot: Mutex<Option<(u64, Bytes)>>,
 }
 
 struct State {
@@ -104,16 +107,42 @@ impl Canvas {
                 saved_changed,
             }),
             changes: broadcast::channel(64).0,
+            legacy_changes: broadcast::channel(64).0,
+            snapshot: Mutex::new(None),
         })
     }
 
-    // Read together under one lock so no queued cursor delta is older than the presence it follows.
+    // Presence and receiver are read under one lock so no queued cursor delta is older than the presence it follows.
+    // Any snapshot taken after subscribing is safe, because later batches only repeat changes it already holds.
+    // Concurrent callers wait for one compression and share it instead of each compressing the board.
     pub async fn subscribe(&self) -> (Bytes, Bytes, broadcast::Receiver<Bytes>) {
-        let (pixels, presence, receiver) = {
+        self.subscribe_to(&self.changes).await
+    }
+
+    pub async fn subscribe_legacy(&self) -> (Bytes, Bytes, broadcast::Receiver<Bytes>) {
+        self.subscribe_to(&self.legacy_changes).await
+    }
+
+    async fn subscribe_to(&self, changes: &broadcast::Sender<Bytes>) -> (Bytes, Bytes, broadcast::Receiver<Bytes>) {
+        let (changed, presence, receiver) = {
             let state = self.state.lock().await;
-            (state.pixels.clone(), state.presence(), self.changes.subscribe())
+            (state.changed, state.presence(), changes.subscribe())
         };
-        (snapshot_message(&pixels), presence, receiver)
+        let mut cached = self.snapshot.lock().await;
+        if let Some((taken_at, snapshot)) = &*cached
+            && *taken_at >= changed
+        {
+            return (snapshot.clone(), presence, receiver);
+        }
+        let (pixels, taken_at) = {
+            let state = self.state.lock().await;
+            (state.pixels.clone(), state.changed)
+        };
+        let snapshot = tokio::task::spawn_blocking(move || snapshot_message(&pixels))
+            .await
+            .expect("Compressing a snapshot cannot panic");
+        *cached = Some((taken_at, snapshot.clone()));
+        (snapshot, presence, receiver)
     }
 
     pub async fn pixels(&self) -> Vec<u8> {
@@ -143,7 +172,7 @@ impl Canvas {
             state.pixels.fill(255);
             state.pending.clear();
             state.changed += changed as u64;
-            let _ = self.changes.send(snapshot_message(&state.pixels));
+            self.broadcast(snapshot_message(&state.pixels));
         }
         self.snapshot().await
     }
@@ -234,9 +263,9 @@ impl Canvas {
     pub async fn flush(&self) {
         let mut state = self.state.lock().await;
         if state.roster_dirty {
-            let _ = self.changes.send(state.presence());
+            self.broadcast(state.presence());
         } else if !state.moved.is_empty() || state.changed != state.announced_changed {
-            let _ = self.changes.send(state.cursors());
+            self.broadcast(state.cursors());
         }
         state.roster_dirty = false;
         state.moved.clear();
@@ -244,15 +273,16 @@ impl Canvas {
         if state.pending.is_empty() {
             return;
         }
-
-        let mut batch = Vec::with_capacity(1 + state.pending.len() * 6);
-        batch.push(1);
-        for (index, color) in std::mem::take(&mut state.pending) {
-            let index = (index as u32).to_le_bytes();
-            batch.extend_from_slice(&index[..3]);
-            batch.extend_from_slice(&color);
+        let pending = std::mem::take(&mut state.pending);
+        let _ = self.changes.send(batch_message(&pending));
+        if self.legacy_changes.receiver_count() > 0 {
+            let _ = self.legacy_changes.send(legacy_batch_message(&pending));
         }
-        let _ = self.changes.send(batch.into());
+    }
+
+    fn broadcast(&self, message: Bytes) {
+        let _ = self.changes.send(message.clone());
+        let _ = self.legacy_changes.send(message);
     }
 
     pub async fn snapshot(&self) -> laravel::Result<()> {
@@ -275,8 +305,51 @@ impl Canvas {
 }
 
 fn snapshot_message(pixels: &[u8]) -> Bytes {
-    let mut encoder = ZlibEncoder::new(vec![0], Compression::fast());
-    encoder.write_all(pixels).expect("Writing to memory cannot fail");
+    compressed_message(0, pixels)
+}
+
+// Each run of consecutive indices is a varint gap from the end of the previous run, a varint length, then its colors.
+fn batch_message(pixels: &BTreeMap<usize, [u8; 3]>) -> Bytes {
+    let mut runs = Vec::with_capacity(pixels.len() * 3 + 16);
+    let mut entries = pixels.iter().peekable();
+    let mut next = 0;
+    while let Some(&(&start, _)) = entries.peek() {
+        let length = pixels
+            .range(start..)
+            .zip(start..)
+            .take_while(|((index, _), expected)| *index == expected)
+            .count();
+        write_varint(&mut runs, start - next);
+        write_varint(&mut runs, length);
+        for (_, color) in entries.by_ref().take(length) {
+            runs.extend_from_slice(color);
+        }
+        next = start + length;
+    }
+    compressed_message(1, &runs)
+}
+
+fn legacy_batch_message(pixels: &BTreeMap<usize, [u8; 3]>) -> Bytes {
+    let mut batch = Vec::with_capacity(1 + pixels.len() * 6);
+    batch.push(1);
+    for (&index, color) in pixels {
+        batch.extend_from_slice(&(index as u32).to_le_bytes()[..3]);
+        batch.extend_from_slice(color);
+    }
+    batch.into()
+}
+
+fn write_varint(bytes: &mut Vec<u8>, mut value: usize) {
+    while value >= 0x80 {
+        bytes.push(value as u8 | 0x80);
+        value >>= 7;
+    }
+    bytes.push(value as u8);
+}
+
+fn compressed_message(kind: u8, data: &[u8]) -> Bytes {
+    let mut encoder = ZlibEncoder::new(vec![kind], Compression::default());
+    encoder.write_all(data).expect("Writing to memory cannot fail");
     encoder.finish().expect("Writing to memory cannot fail").into()
 }
 

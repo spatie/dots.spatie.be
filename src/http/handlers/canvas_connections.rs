@@ -13,6 +13,28 @@ pub async fn show(
     moderation: Inject<Moderation>,
     request: laravel::http::Request,
 ) -> Response {
+    connect(upgrade, headers, canvas, moderation, request, false).await
+}
+
+// Serves six-byte batches to tabs loaded before `/ws/rgb-runs`. Remove once they have reloaded.
+pub async fn show_legacy(
+    upgrade: WebSocketUpgrade,
+    headers: HeaderMap,
+    canvas: Inject<Canvas>,
+    moderation: Inject<Moderation>,
+    request: laravel::http::Request,
+) -> Response {
+    connect(upgrade, headers, canvas, moderation, request, true).await
+}
+
+async fn connect(
+    upgrade: WebSocketUpgrade,
+    headers: HeaderMap,
+    canvas: Inject<Canvas>,
+    moderation: Inject<Moderation>,
+    request: laravel::http::Request,
+    legacy: bool,
+) -> Response {
     let origin_host = headers
         .get(header::ORIGIN)
         .and_then(|origin| origin.to_str().ok())
@@ -31,6 +53,6 @@ pub async fn show(
         .max_message_size(6144)
         .max_frame_size(6144)
         .on_upgrade(move |socket| async move {
-            canvas_socket::serve(socket, &canvas, &moderation, ip).await;
+            canvas_socket::serve(socket, &canvas, &moderation, ip, legacy).await;
         })
 }
