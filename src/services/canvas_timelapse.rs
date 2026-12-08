@@ -15,6 +15,8 @@ const SEGMENT_SECONDS: i64 = 600;
 const PLAYBACK_FPS: u32 = 30;
 // Version 1 listed 4:4:4 segments, which Firefox can't play; `upgrade` re-encodes them into this one.
 const INDEX: &str = "timelapse/index-v2.json";
+// Stretches removed by moderation, as inclusive `[from, to]` seconds; overlapping segments are dropped.
+const CUTS: &str = "timelapse/cuts.json";
 const PATH_FORMAT: &str = "timelapse/%Y-%m-%d/%H-%M-%S.mp4";
 // Two days of segments keeps playlists small however long the archive grows.
 const PLAYLIST_SEGMENTS: usize = 2 * 144;
@@ -28,6 +30,7 @@ struct State {
     unsaved: Vec<(i64, u32)>,
     paused_until: i64,
     segments: Vec<Segment>,
+    cuts: Vec<(i64, i64)>,
     index_dirty: bool,
 }
 
@@ -45,12 +48,14 @@ struct Segment(i64, u32, u64, u64);
 impl CanvasTimelapse {
     pub async fn load() -> laravel::Result<Self> {
         let segments = stored_segments().await?;
+        let cuts = stored_cuts().await?;
         Ok(Self {
             state: Mutex::new(State {
                 recording: None,
                 unsaved: Vec::new(),
                 paused_until: 0,
                 segments,
+                cuts,
                 index_dirty: false,
             }),
         })
@@ -145,6 +150,11 @@ impl CanvasTimelapse {
                 tracing::error!(started_at, "FFmpeg failed to re-encode a timelapse segment");
                 continue;
             };
+            if overlaps_cut(&self.state.lock().await.cuts, started_at, frames) {
+                temp.delete(&output).await?;
+                storage::delete(&path).await?;
+                continue;
+            }
             let (init, size) = inspect(&output).await?;
             temp.move_to_disk_as(&storage::default_disk()?, &output, &path).await?;
             let mut state = self.state.lock().await;
@@ -153,6 +163,18 @@ impl CanvasTimelapse {
             tracing::info!(started_at, frames, "Re-encoded canvas timelapse segment");
         }
         Ok(())
+    }
+
+    /// Removes `[from, to]` from the timelapse: deletes the saved segments that overlap it, and
+    /// drops the segment being recorded and any later file that overlaps it.
+    pub async fn cut(&self, from: i64, to: i64) -> laravel::Result<()> {
+        let mut state = self.state.lock().await;
+        state.cuts = stored_cuts().await?;
+        // A stretch that is still flagged grows each minute, so its cut is replaced, not repeated.
+        state.cuts.retain(|cut| cut.0 != from);
+        state.cuts.push((from, to));
+        storage::put(CUTS, serde_json::to_vec(&state.cuts)?).await?;
+        state.write_index().await
     }
 
     /// Saves the segment recorded so far, such as before the server stops.
@@ -246,6 +268,11 @@ impl State {
         }
 
         while let Some(&(started_at, frames)) = self.unsaved.first() {
+            if overlaps_cut(&self.cuts, started_at, frames) {
+                let _ = tokio::fs::remove_file(std::env::temp_dir().join(file_name(started_at))).await;
+                self.unsaved.remove(0);
+                continue;
+            }
             let (init, size) = inspect(&file_name(started_at)).await?;
             // Streams the file instead of holding a busy segment's megabytes in memory.
             storage::build(LocalDisk::new(std::env::temp_dir()))?
@@ -267,6 +294,9 @@ impl State {
     }
 
     fn add(&mut self, segment: Segment) {
+        if overlaps_cut(&self.cuts, segment.0, segment.1) {
+            return;
+        }
         if let Err(at) = self.segments.binary_search_by_key(&segment.0, |segment| segment.0) {
             self.segments.insert(at, segment);
         }
@@ -275,12 +305,42 @@ impl State {
     /// Writes the index, keeping segments other servers saved, such as the one a deploy replaces
     /// while both run.
     async fn write_index(&mut self) -> laravel::Result<()> {
+        self.cuts = stored_cuts().await?;
         for segment in stored_segments().await? {
             self.add(segment);
+        }
+        let mut removed = Vec::new();
+        let cuts = &self.cuts;
+        self.segments.retain(|&Segment(started_at, frames, ..)| {
+            let cut = overlaps_cut(cuts, started_at, frames);
+            if cut {
+                removed.push(started_at);
+            }
+            !cut
+        });
+        for started_at in removed {
+            match storage::delete(&storage_path(started_at)?).await {
+                Ok(()) => {}
+                Err(error) if error.is::<storage::NotFound>() => {}
+                Err(error) => return Err(error),
+            }
         }
         storage::put(INDEX, serde_json::to_vec(&self.segments)?).await?;
         self.index_dirty = false;
         Ok(())
+    }
+}
+
+fn overlaps_cut(cuts: &[(i64, i64)], started_at: i64, frames: u32) -> bool {
+    cuts.iter()
+        .any(|&(from, to)| started_at <= to && started_at + i64::from(frames) > from)
+}
+
+async fn stored_cuts() -> laravel::Result<Vec<(i64, i64)>> {
+    match storage::json::<Vec<(i64, i64)>>(CUTS).await {
+        Ok(cuts) => Ok(cuts),
+        Err(error) if error.is::<storage::NotFound>() => Ok(Vec::new()),
+        Err(error) => Err(error),
     }
 }
 
