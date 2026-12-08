@@ -1,5 +1,6 @@
-use app::services::canvas::{Canvas, PlacementError};
-use app::testing::{inflate_batch, inflate_snapshot};
+use app::services::canvas::{Canvas, PlacementError, interval};
+use app::services::wire::{self, Profile, ReadTick, read_roster, read_tick};
+use app::testing::{inflate_batch, inflate_snapshot, snapshot_pixels, upload};
 use futures_util::{SinkExt, StreamExt};
 use laravel::storage;
 use laravel::testing::prelude::*;
@@ -87,26 +88,33 @@ async fn rapid_cursor_updates_keep_the_latest_name_and_position(app: Application
 async fn placements_are_batched_and_new_clients_receive_the_current_canvas(_app: Application) -> laravel::Result<()> {
     storage::fake("local")?;
     let canvas = Canvas::load().await?;
-    let (initial, _, mut changes) = canvas.subscribe().await;
-    let (_, _, mut legacy_changes) = canvas.subscribe_legacy().await;
+    let sync = canvas.subscribe(0).await;
+    let mut changes = sync.changes;
+    let (initial, _, mut legacy_changes) = canvas.subscribe_legacy().await;
+    assert!(snapshot_pixels(&sync.snapshot).iter().all(|&byte| byte == 255));
     assert!(inflate_snapshot(&initial).iter().all(|&byte| byte == 255));
 
     canvas.place(&[3, 2, 3, 18, 171, 239, 1, 1, 0, 0, 255, 1]).await?;
     canvas.place(&[3, 2, 3, 254, 0, 128, 2, 1, 0, 9, 8, 7]).await?;
     assert!(changes.try_recv().is_err());
     canvas.flush().await;
-    assert_eq!(&changes.recv().await.unwrap()[..], &[5, 4, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(
-        inflate_batch(&changes.recv().await.unwrap()),
-        [(257, [0, 255, 1]), (258, [9, 8, 7]), (197_123, [254, 0, 128])]
+        read_tick(&changes.recv().await.unwrap()).unwrap(),
+        ReadTick {
+            changed: 4,
+            pixels: vec![(257, [0, 255, 1]), (258, [9, 8, 7]), (197_123, [254, 0, 128])],
+            ..ReadTick::default()
+        }
     );
     assert_eq!(&legacy_changes.recv().await.unwrap()[..], &[5, 4, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(
-        &legacy_changes.recv().await.unwrap()[..],
-        &[1, 1, 1, 0, 0, 255, 1, 2, 1, 0, 9, 8, 7, 3, 2, 3, 254, 0, 128]
+        inflate_batch(&legacy_changes.recv().await.unwrap()),
+        [(257, [0, 255, 1]), (258, [9, 8, 7]), (197_123, [254, 0, 128])]
     );
+    canvas.flush().await;
+    assert!(changes.try_recv().is_err());
 
-    let snapshot = inflate_snapshot(&canvas.subscribe().await.0);
+    let snapshot = snapshot_pixels(&canvas.subscribe(0).await.snapshot);
     assert_eq!(&snapshot[771..777], &[0, 255, 1, 9, 8, 7]);
     assert_eq!(&snapshot[591_369..591_372], &[254, 0, 128]);
     Ok(())
@@ -130,7 +138,7 @@ async fn strokes_are_unrestricted_and_invalid_batches_are_rejected_atomically(
     }
     canvas.place(&[63, 66, 15, 255, 254, 253]).await?;
     canvas.place(&vec![0; 6144]).await?;
-    let snapshot = inflate_snapshot(&canvas.subscribe().await.0);
+    let snapshot = snapshot_pixels(&canvas.subscribe(0).await.snapshot);
     assert_eq!(&snapshot[1497..1500], &[18, 171, 239]);
     assert_eq!(&snapshot[1500..1503], &[0, 0, 0]);
     assert_eq!(&snapshot[1503..1506], &[255, 255, 255]);
@@ -181,7 +189,7 @@ async fn cursor_moves_and_drawing_send_compact_updates_instead_of_every_visitor(
     let canvas = Canvas::load().await?;
     let alice = canvas.join().await;
     let bob = canvas.join().await;
-    let (.., mut changes) = canvas.subscribe().await;
+    let (.., mut changes) = canvas.subscribe_legacy().await;
     canvas.flush().await;
     assert_eq!(changes.recv().await.unwrap()[0], 3);
 
@@ -234,7 +242,7 @@ async fn snapshots_restore_pixels_and_corrupt_snapshots_are_not_silently_reset(
     canvas.place(&[232, 188, 2, 18, 171, 239]).await?;
     canvas.snapshot().await?;
     let restored = Canvas::load().await?;
-    let snapshot = inflate_snapshot(&restored.subscribe().await.0);
+    let snapshot = snapshot_pixels(&restored.subscribe(0).await.snapshot);
     assert_eq!(&snapshot[538_296..538_299], &[18, 171, 239]);
     let presence = restored.presence().await;
     assert_eq!(
@@ -245,5 +253,171 @@ async fn snapshots_restore_pixels_and_corrupt_snapshots_are_not_silently_reset(
 
     storage::put("canvas-v3.bin", vec![0; 3_000_007]).await?;
     assert!(Canvas::load().await.is_err());
+    Ok(())
+}
+
+#[laravel::test(app = storage_app)]
+async fn one_tick_carries_names_cursors_leaves_and_pixels(_app: Application) -> laravel::Result<()> {
+    storage::fake("local")?;
+    let canvas = Canvas::load().await?;
+    let (alice, bob, carol) = (canvas.join().await, canvas.join().await, canvas.join().await);
+    let anonymous = Profile {
+        name: None,
+        color: wire::DEFAULT_COLOR,
+        position: None,
+    };
+
+    let sync = canvas.subscribe(alice).await;
+    assert_eq!(&sync.hello[..], &[wire::HELLO, alice as u8, 0, 25]);
+    let roster: Vec<_> = sync
+        .roster
+        .iter()
+        .flat_map(|part| read_roster(&part[1..]).unwrap())
+        .collect();
+    let everyone = [alice, bob, carol].map(|id| (id, Some(anonymous.clone())));
+    assert_eq!(roster, everyone);
+    let mut changes = sync.changes;
+    canvas.flush().await;
+    assert_eq!(read_tick(&changes.recv().await.unwrap()).unwrap().roster, everyone);
+
+    assert_eq!(
+        canvas.update_profile(alice, " Alice\n ", 0x12abef).await.as_deref(),
+        Some("Alice")
+    );
+    assert_eq!(
+        canvas.update_profile(bob, "", wire::DEFAULT_COLOR).await,
+        Some(format!("Player {bob}"))
+    );
+    assert_eq!(canvas.update_profile(bob, "Bob", 0x1000000).await, None);
+    canvas.move_cursor(alice, Some((5, 999))).await;
+    canvas.move_cursor(bob, Some((300, 2))).await;
+    canvas.leave(carol).await;
+    canvas.place(&[1, 0, 0, 0, 0, 0]).await?;
+    canvas.flush().await;
+    let named = Profile {
+        name: Some("Alice".into()),
+        color: 0x12abef,
+        position: Some((5, 999)),
+    };
+    assert_eq!(
+        read_tick(&changes.recv().await.unwrap()).unwrap(),
+        ReadTick {
+            interval: None,
+            changed: 1,
+            roster: vec![(alice, Some(named)), (carol, None)],
+            cursors: vec![(bob, Some((300, 2)))],
+            pixels: vec![(1, [0, 0, 0])],
+        }
+    );
+    canvas.flush().await;
+    assert!(changes.try_recv().is_err());
+    Ok(())
+}
+
+#[laravel::test(app = storage_app)]
+async fn a_crowd_takes_turns_moving_cursors_and_gets_fewer_broadcasts(_app: Application) -> laravel::Result<()> {
+    assert_eq!([1, 2500, 2501, 10_000].map(interval), [25, 25, 50, 100]);
+
+    storage::fake("local")?;
+    let canvas = Canvas::load().await?;
+    for _ in 0..300 {
+        canvas.join().await;
+    }
+    canvas.flush().await;
+    let mut changes = canvas.subscribe(1).await.changes;
+    for id in 1..=300 {
+        canvas.move_cursor(id, Some((id as u16, 7))).await;
+    }
+    canvas.flush().await;
+    let first = read_tick(&changes.recv().await.unwrap()).unwrap().cursors;
+    canvas.flush().await;
+    let second = read_tick(&changes.recv().await.unwrap()).unwrap().cursors;
+    assert_eq!(first.len(), 256);
+    assert_eq!(first[255], (256, Some((256, 7))));
+    assert_eq!((second.len(), second[0].0, second[43].0), (44, 257, 300));
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_socket_syncs_acks_uploads_and_keeps_the_latest_presence(app: Application) -> laravel::Result<()> {
+    app.boot().await?;
+    let canvas = app.resolve::<Canvas>().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let server = tokio::spawn(async move { axum::serve(listener, app.into_router()).await });
+    let mut request = format!("ws://{address}/ws/v4").into_client_request()?;
+    request
+        .headers_mut()
+        .insert("Origin", format!("http://{address}").parse()?);
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await?;
+
+    let mut received = Vec::new();
+    while received
+        .last()
+        .is_none_or(|part: &axum::body::Bytes| part[0] != wire::SNAPSHOT_END)
+    {
+        let Message::Binary(bytes) = socket.next().await.unwrap()? else {
+            continue;
+        };
+        received.push(bytes);
+    }
+    assert_eq!(received[0][0], wire::HELLO);
+    let visitor = u32::from(received[0][1]);
+    assert_eq!(read_roster(&received[1][1..]).unwrap()[0].0, visitor);
+    assert_eq!(snapshot_pixels(&received[2..]).len(), 3_000_000);
+
+    let cursor = |x: u32, y: u32| {
+        let packed = (x | y << 10).to_le_bytes();
+        Message::Binary(vec![wire::CURSOR, packed[0], packed[1], packed[2]].into())
+    };
+    let profile = |name: &str, color: u32| {
+        let mut message = vec![wire::PROFILE];
+        message.extend_from_slice(&color.to_be_bytes()[1..]);
+        message.extend_from_slice(name.as_bytes());
+        Message::Binary(message.into())
+    };
+    let pixels: Vec<_> = (998_976..1_000_000).map(|index| (index, [18, 171, 239])).collect();
+    socket.feed(Message::Binary(upload(&pixels).into())).await?;
+    // 1024 unrelated pixels make an upload that is longer than the socket's 4 KiB read buffer.
+    let noise: Vec<_> = (0..1024)
+        .map(|index| (index * 900, [index as u8, (index >> 8) as u8, 77]))
+        .collect();
+    assert!(upload(&noise).len() > 7000);
+    socket.feed(Message::Binary(upload(&noise).into())).await?;
+    socket.feed(cursor(10, 20)).await?;
+    socket.feed(profile("Before", 0xe50000)).await?;
+    socket.feed(profile("Latest", 0x12abef)).await?;
+    socket.feed(cursor(123, 394)).await?;
+    socket.flush().await?;
+
+    let acked = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        loop {
+            if let Message::Binary(bytes) = socket.next().await.unwrap().unwrap()
+                && bytes[0] == wire::ACK
+            {
+                return bytes;
+            }
+        }
+    })
+    .await
+    .expect("An upload is acked even when no broadcast follows");
+    assert_eq!(&acked[..], &[wire::ACK, 2]);
+    let presence: serde_json::Value = serde_json::from_slice(&canvas.presence().await[1..])?;
+    socket.close(None).await?;
+    server.abort();
+
+    let visitor = presence["visitors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == visitor)
+        .expect("The visitor is in the roster");
+    assert_eq!(visitor["name"], "Latest");
+    assert_eq!(
+        (&visitor["x"], &visitor["y"], &visitor["color"]),
+        (&json!(123), &json!(394), &json!(0x12abef))
+    );
+    assert_eq!(&canvas.pixels().await[2_999_997..], &[18, 171, 239]);
+    assert_eq!(&canvas.pixels().await[8100..8103], &[3, 0, 77]);
     Ok(())
 }

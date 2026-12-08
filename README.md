@@ -16,18 +16,31 @@ Open the address printed by the server. Local snapshots live in `storage/app/pri
 
 ```sh
 cargo test
-node --test tests/brush-*.test.mjs
+node --test tests/*.test.mjs
 cargo fmt --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
 ```
 
-The brush tests need Node.js 18+ and no npm packages.
+The JavaScript tests need Node.js 18+ and no npm packages.
+
+### Measure performance
+
+```sh
+cargo build --release --examples
+cargo run --release --example encoders
+ulimit -n 65536
+target/release/examples/load --scenario heavy --connections 1000 --server target/release/dots
+tests/load/run.sh light 10000
+```
+
+`encoders` prints the size and speed of every batch format on the pixel batches in `tests/fixtures/batches`. `load` starts the server, opens the sockets, and prints traffic per message type, paint-to-echo latency, and the server's CPU and memory as JSON. `tests/load/run.sh` does the same against a Docker container limited to one CPU and 512 MB.
 
 ## How it works
 
 - One process owns a 1,000 × 1,000 RGB array, using 3 MB for pixel data regardless of how many different colors are used. The UI has 16 preset colors and a native picker for all 16,777,216 RGB colors. Without a snapshot, the board starts white.
-- `/ws/rgb-runs` sends a zlib-compressed binary snapshot on connect, then broadcasts changes every 25 ms as zlib-compressed runs of neighboring pixels, which makes busy broadcasts 3.5 to 27 times smaller than six bytes per pixel. The server compresses each batch once and sends the same bytes to every connection, and the browser inflates both with the built-in `DecompressionStream`. Repeated changes to one pixel in a batch collapse to the last color. The compressed snapshot is cached until a pixel changes, so a wave of new or lagging connections shares one compression, which runs off the async workers. Each format change gets a new endpoint so older open tabs never misread messages. Tabs loaded before `/ws/rgb-runs` temporarily keep working on `/ws/rgb-deflate`, which still sends six-byte batches.
-- Freehand drawing and straight lines have no pixel cooldown. The browser interpolates continuous strokes and sends compact batches of up to 1,024 pixels once per animation frame, with immediate local feedback.
+- `/ws/v4` sends the roster and a zlib-compressed snapshot on connect, then one message per broadcast with everything that changed: who joined, left or renamed, which cursors moved, and the changed pixels as runs of neighboring pixels per color. The server builds each broadcast once and sends the same bytes to every connection. Repeated changes to one pixel in a broadcast collapse to the last color. The compressed snapshot is cached until a pixel changes, so a wave of new or lagging connections shares one compression, which runs off the async workers. Each format change gets a new endpoint so older open tabs never misread messages. Tabs loaded before `/ws/v4` temporarily keep working on `/ws/rgb-runs`.
+- The server is built to hold 10,000 connections on one CPU core with 512 MB of memory. No message is longer than 4 KiB, because a WebSocket's write buffer keeps the size of the largest message it ever sent; the snapshot and the roster are therefore sent in parts. Broadcasts go out every 25 ms up to 2,500 connections and less often above that (100 ms at 10,000), so the server writes at most about 100,000 messages a second. At most 256 cursor moves go into one broadcast; in a crowd the others wait their turn. The framework accepts 8,192 connections by default, so set `SERVER_MAX_CONNECTIONS` to go higher.
+- Freehand drawing and straight lines have no pixel cooldown. The browser interpolates continuous strokes and sends batches of up to 1,024 pixels once per broadcast interval, with immediate local feedback.
 - Names and cursor positions are shared over the same WebSocket, updated at most 20 times per second. The online count measures connected tabs, not unique people. Names are unverified, limited to 24 characters, and remembered in the browser.
 - Live stats show the connected player count and total pixel color changes. Erasing counts as a change; repainting the same color does not. The change counter starts at zero when introduced and is saved atomically with the pixels in the v3 snapshot's eight-byte header.
 - The client reconnects with backoff and resynchronizes from a full snapshot. Slow receivers also get a fresh snapshot. Unsynced optimistic strokes can be lost on disconnection.
@@ -40,22 +53,30 @@ The brush tests need Node.js 18+ and no npm packages.
 - Rainbow changes color along your stroke. Mirror reflects each painted pixel left to right; Radial repeats it with eight-way symmetry around the board center. Mirror and Radial use the selected color. These brushes add pixels rather than transforming existing artwork, work with the keyboard and 1–20 px widths, and queue at most 8,192 pixels. All brushes use the existing RGB pixel protocol, so other clients need no new message types.
 - Smudge drags existing colors along your stroke. It picks up the colors under a round footprint the size of the stroke width (up to 40 px for Smudge only; switching to another tool clamps it back to 20 px), then repaints each pixel with the color it carries with 60% probability, falling off toward the rim, so edges stay soft and dithered. It replaces pixels without blending RGB values and has no strength control. Smudge needs a pointer drag; Enter does nothing with it.
 
-Cloud serves public modules with a one-year immutable cache. After changing a brush module, update its import's `v` query in `resources/views/canvas.html` to the first 12 characters of the file's SHA-256 hash so returning visitors load the matching code.
+Cloud serves public modules with a one-year immutable cache. After changing a module in `public/`, update its import's `v` query in `resources/views/canvas.html` to the first 12 characters of the file's SHA-256 hash so returning visitors load the matching code.
 
 ### Binary protocol
 
-All indices are row-major (`y * 1000 + x`), unsigned, little-endian. Colors are three bytes in red, green, blue order; JSON colors are integers `0x000000` through `0xffffff`.
+All indices are row-major (`y * 1000 + x`). Colors are three bytes in red, green, blue order. A varint is an unsigned LEB128 number. A position is three little-endian bytes holding `x | y << 10`; `0xfffff` means the cursor is off the board. `src/services/wire.rs` and `public/canvas-wire.mjs` implement the format, and `tests/fixtures/wire.json` holds example messages that both are tested against.
 
-| Direction | Bytes |
+| Server → client | Bytes |
 | --- | --- |
-| Client → server (binary) | Repeated three-byte pixel indices and three-byte RGB colors, 6–6,144 bytes |
-| Client → server (text) | JSON `{name, x, y, color}`; null coordinates hide a cursor |
-| Snapshot | `0`, then 3,000,000 RGB bytes compressed with zlib |
-| Batch | `1`, then zlib-compressed runs: for each run of consecutive indices, a LEB128 varint gap from the end of the previous run (from 0 for the first), a varint length, then that many three-byte RGB colors |
-| Placement acknowledgement | `2` |
-| Presence and stats | `3`, then UTF-8 JSON `{visitors: [{id, name, x, y, color}], changed}`; sent on connect and when someone joins, leaves, or changes name or color |
-| Connection identity | `4`, then a four-byte connection ID |
-| Cursors and stats | `5`, the eight-byte change counter, then repeated four-byte connection IDs with two-byte x and y of cursors that moved; `0xffff` hides a cursor |
+| Hello | `0`, then varints: your connection ID, the change counter, and the broadcast interval in milliseconds. Starts every sync, also after a tab fell behind |
+| Roster part | `3`, then roster entries for everyone online |
+| Snapshot part | `1`, then the next part of the snapshot: 3,000,000 RGB bytes compressed with zlib |
+| Snapshot end | `2`, then the last part |
+| Broadcast | `4`, a flags byte, then the body. Flag 1: the body is compressed with raw deflate. Flag 2: the body starts with a varint, the new broadcast interval. Then a varint of pixels changed since the last broadcast, a varint byte length followed by that many bytes of roster entries, a varint count followed by cursor moves (varint ID distance from the previous one, then a position), and a pixel section |
+| Acknowledgement | `5`, then a varint: how many uploads were accepted since the last one |
+
+| Client → server | Bytes |
+| --- | --- |
+| Pixels | `0`, then a pixel section of 1 to 1,024 pixels |
+| Cursor | `1`, then a position |
+| Name and color | `2`, three color bytes, then the name as UTF-8 |
+
+A roster entry is a varint ID distance from the previous entry and a flags byte. Flag 8 means the visitor left. Otherwise a name follows with flag 1 (a length byte, then UTF-8), a color with flag 2, and a position with flag 4; without them the visitor is called `Player {id}`, uses `#e50000`, and has no cursor on the board.
+
+A pixel section is a varint color count, then for each color: its three bytes, a varint run count, and its runs. A run is a varint distance from the start of the previous run and a varint length minus one. A color's first run is measured from the first run of the color before it. Colors are ordered by their first pixel.
 
 ## Laravel Cloud
 
