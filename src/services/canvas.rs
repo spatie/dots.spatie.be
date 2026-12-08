@@ -4,7 +4,6 @@ use std::io::Write;
 use axum::body::Bytes;
 use flate2::{Compression, write::ZlibEncoder};
 use laravel::storage;
-use serde_json::json;
 use tokio::sync::{Mutex, broadcast};
 
 pub const SIZE: usize = 1000;
@@ -18,19 +17,18 @@ const MAX_CURSORS: usize = 64;
 // Each format change gets its own endpoint and channel, so older open tabs never receive messages they can't read.
 #[derive(Clone, Copy)]
 pub enum Protocol {
-    // `/ws/rgb-deflate`: six-byte batches and full rosters. Remove once those tabs have reloaded.
-    SixByte,
-    // `/ws/rgb-runs`: run batches and full rosters. Remove once those tabs have reloaded.
+    // Six-byte batches and full rosters. Remove once those tabs have reloaded.
+    Deflate,
+    // Run batches and full rosters. Remove once those tabs have reloaded.
     Runs,
-    // `/ws/rgb-roster`: run batches and roster changes.
-    RosterChanges,
+    Roster,
 }
 
 pub struct Canvas {
     state: Mutex<State>,
-    changes: broadcast::Sender<Bytes>,
+    roster_changes: broadcast::Sender<Bytes>,
     runs_changes: broadcast::Sender<Bytes>,
-    legacy_changes: broadcast::Sender<Bytes>,
+    deflate_changes: broadcast::Sender<Bytes>,
     snapshot: Mutex<Option<(u64, Bytes)>>,
 }
 
@@ -41,9 +39,9 @@ struct State {
     next_visitor: u32,
     joined_or_renamed: BTreeSet<u32>,
     left: BTreeSet<u32>,
-    // When each moved visitor first started waiting, so the longest-waiting cursors are sent first.
+    // When each moved visitor started waiting, so the longest-waiting cursors are sent first.
     moved: BTreeMap<u32, u64>,
-    moves: u64,
+    move_sequence: u64,
     changed: u64,
     announced_changed: u64,
     saved_changed: Option<u64>,
@@ -55,37 +53,69 @@ struct Visitor {
     color: u32,
 }
 
+#[derive(serde::Serialize)]
+struct VisitorJson<'a> {
+    id: u32,
+    name: &'a str,
+    x: Option<u16>,
+    y: Option<u16>,
+    color: u32,
+}
+
 impl Visitor {
-    fn json(&self, id: u32) -> serde_json::Value {
-        json!({"id": id, "name": self.name, "x": self.position.map(|p| p.0), "y": self.position.map(|p| p.1), "color": self.color})
+    fn json(&self, id: u32) -> VisitorJson<'_> {
+        VisitorJson {
+            id,
+            name: &self.name,
+            x: self.position.map(|p| p.0),
+            y: self.position.map(|p| p.1),
+            color: self.color,
+        }
     }
+}
+
+#[derive(serde::Serialize)]
+struct PresenceJson<'a> {
+    visitors: Vec<VisitorJson<'a>>,
+    changed: u64,
+}
+
+#[derive(serde::Serialize)]
+struct RosterChangesJson<'a> {
+    visitors: Vec<VisitorJson<'a>>,
+    left: BTreeSet<u32>,
+}
+
+fn json_message(kind: u8, value: &impl serde::Serialize) -> Bytes {
+    let mut bytes = vec![kind];
+    serde_json::to_writer(&mut bytes, value).expect("Serializing presence to memory cannot fail");
+    bytes.into()
 }
 
 impl State {
     fn presence(&self) -> Bytes {
-        let visitors: Vec<_> = self.visitors.iter().map(|(&id, visitor)| visitor.json(id)).collect();
-        let mut bytes = vec![3];
-        bytes.extend_from_slice(
-            json!({"visitors": visitors, "changed": self.changed})
-                .to_string()
-                .as_bytes(),
-        );
-        bytes.into()
+        let visitors = self.visitors.iter().map(|(&id, visitor)| visitor.json(id)).collect();
+        json_message(
+            3,
+            &PresenceJson {
+                visitors,
+                changed: self.changed,
+            },
+        )
     }
 
     // Sends only who joined, changed name or color, or left, so a join costs every client one entry instead of the whole roster.
     fn take_roster_changes(&mut self) -> Bytes {
-        let visitors: Vec<_> = std::mem::take(&mut self.joined_or_renamed)
+        let joined_or_renamed = std::mem::take(&mut self.joined_or_renamed);
+        let left = std::mem::take(&mut self.left);
+        let visitors = joined_or_renamed
             .into_iter()
             .filter_map(|id| Some(self.visitors.get(&id)?.json(id)))
             .collect();
-        let left: Vec<_> = std::mem::take(&mut self.left).into_iter().collect();
-        let mut bytes = vec![6];
-        bytes.extend_from_slice(json!({"visitors": visitors, "left": left}).to_string().as_bytes());
-        bytes.into()
+        json_message(6, &RosterChangesJson { visitors, left })
     }
 
-    // Sends the MAX_CURSORS cursors that have waited longest, with their latest positions, so none waits forever.
+    // Longest-waiting first, so no cursor waits forever.
     fn take_cursors(&mut self) -> Bytes {
         let mut moved: Vec<_> = self.moved.iter().map(|(&id, &at)| (at, id)).collect();
         moved.sort_unstable();
@@ -140,15 +170,15 @@ impl Canvas {
                 joined_or_renamed: BTreeSet::new(),
                 left: BTreeSet::new(),
                 moved: BTreeMap::new(),
-                moves: 0,
+                move_sequence: 0,
                 changed,
                 announced_changed: changed,
                 saved_changed,
             }),
             // A few seconds of updates, so a briefly slow client catches up instead of needing a full snapshot.
-            changes: broadcast::channel(256).0,
+            roster_changes: broadcast::channel(256).0,
             runs_changes: broadcast::channel(256).0,
-            legacy_changes: broadcast::channel(256).0,
+            deflate_changes: broadcast::channel(256).0,
             snapshot: Mutex::new(None),
         })
     }
@@ -158,9 +188,9 @@ impl Canvas {
     // Concurrent callers wait for one compression and share it instead of each compressing the board.
     pub async fn subscribe(&self, protocol: Protocol) -> (Bytes, Bytes, broadcast::Receiver<Bytes>) {
         let changes = match protocol {
-            Protocol::SixByte => &self.legacy_changes,
+            Protocol::Deflate => &self.deflate_changes,
             Protocol::Runs => &self.runs_changes,
-            Protocol::RosterChanges => &self.changes,
+            Protocol::Roster => &self.roster_changes,
         };
         let (changed, presence, receiver) = {
             let state = self.state.lock().await;
@@ -291,8 +321,8 @@ impl Canvas {
             state.joined_or_renamed.insert(id);
         } else if position != visitor.position {
             visitor.position = position;
-            state.moves += 1;
-            let at = state.moves;
+            state.move_sequence += 1;
+            let at = state.move_sequence;
             state.moved.entry(id).or_insert(at);
         }
         true
@@ -313,31 +343,29 @@ impl Canvas {
     pub async fn flush(&self) {
         let mut state = self.state.lock().await;
         if !state.joined_or_renamed.is_empty() || !state.left.is_empty() {
-            if self.runs_changes.receiver_count() + self.legacy_changes.receiver_count() > 0 {
+            if self.runs_changes.receiver_count() + self.deflate_changes.receiver_count() > 0 {
                 let roster = state.presence();
                 let _ = self.runs_changes.send(roster.clone());
-                let _ = self.legacy_changes.send(roster);
+                let _ = self.deflate_changes.send(roster);
             }
-            let _ = self.changes.send(state.take_roster_changes());
+            let _ = self.roster_changes.send(state.take_roster_changes());
         }
         if state.pending.is_empty() {
             return;
         }
         let pending = std::mem::take(&mut state.pending);
         let batch = batch_message(&pending);
-        if self.runs_changes.receiver_count() > 0 {
-            let _ = self.runs_changes.send(batch.clone());
-        }
-        let _ = self.changes.send(batch);
-        if self.legacy_changes.receiver_count() > 0 {
-            let _ = self.legacy_changes.send(legacy_batch_message(&pending));
+        let _ = self.runs_changes.send(batch.clone());
+        let _ = self.roster_changes.send(batch);
+        if self.deflate_changes.receiver_count() > 0 {
+            let _ = self.deflate_changes.send(legacy_batch_message(&pending));
         }
     }
 
     fn broadcast(&self, message: Bytes) {
-        let _ = self.changes.send(message.clone());
+        let _ = self.roster_changes.send(message.clone());
         let _ = self.runs_changes.send(message.clone());
-        let _ = self.legacy_changes.send(message);
+        let _ = self.deflate_changes.send(message);
     }
 
     pub async fn snapshot(&self) -> laravel::Result<()> {

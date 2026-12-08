@@ -17,7 +17,8 @@ pub async fn serve(
     canvas: &Canvas,
     moderation: &Moderation,
     ip: IpAddr,
-    (name, color): (&str, u32),
+    name: &str,
+    color: u32,
     protocol: Protocol,
 ) {
     let visitor = canvas.join(name, color).await;

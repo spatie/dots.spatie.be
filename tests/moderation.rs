@@ -123,7 +123,7 @@ async fn a_clear_broadcasts_and_persists_white_without_replaying_after_restart(
     let history = app.resolve::<CanvasHistory>().await;
     let moderation = app.resolve::<Moderation>().await;
     canvas.place(&[7, 0, 0, 18, 171, 239]).await?;
-    let (.., mut updates) = canvas.subscribe(Protocol::RosterChanges).await;
+    let (.., mut updates) = canvas.subscribe(Protocol::Roster).await;
     app.command("canvas:moderate clear").await.assert_successful();
     moderation.refresh(&canvas, &history).await?;
     let clear = updates.recv().await?;
