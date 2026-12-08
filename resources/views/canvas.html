@@ -1412,6 +1412,10 @@
           });
         }
       }
+      function showVisitors() {
+        $("online").textContent = `${visitors.length} ${visitors.length === 1 ? "player" : "players"} online`;
+        drawVisitors();
+      }
       function drawVisitors() {
         const active = new Set();
         for (const visitor of visitors) {
@@ -1581,7 +1585,7 @@
       function connect() {
         if (!active) return;
         socket = new WebSocket(
-          `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/rgb-runs?${new URLSearchParams({ name: playerName, color: selected })}`,
+          `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/rgb-roster?${new URLSearchParams({ name: playerName, color: selected })}`,
         );
         socket.binaryType = "arraybuffer";
         // Snapshots inflate asynchronously, so later messages wait for them to keep their order.
@@ -1639,17 +1643,13 @@
           } else if (bytes[0] === 3) {
             const presence = JSON.parse(new TextDecoder().decode(bytes.subarray(1)));
             visitors = presence.visitors;
-            $("online").textContent =
-              `${visitors.length} ${visitors.length === 1 ? "player" : "players"} online`;
             $("changed").textContent = presence.changed.toLocaleString();
-            drawVisitors();
+            showVisitors();
           } else if (bytes[0] === 6) {
             const changes = JSON.parse(new TextDecoder().decode(bytes.subarray(1)));
             const replaced = new Set([...changes.left, ...changes.visitors.map(({ id }) => id)]);
             visitors = visitors.filter(({ id }) => !replaced.has(id)).concat(changes.visitors);
-            $("online").textContent =
-              `${visitors.length} ${visitors.length === 1 ? "player" : "players"} online`;
-            drawVisitors();
+            showVisitors();
           } else if (bytes[0] === 5) {
             const data = new DataView(bytes.buffer);
             $("changed").textContent = Number(data.getBigUint64(1, true)).toLocaleString();

@@ -4,7 +4,10 @@ use axum::response::{IntoResponse, Response};
 use laravel::prelude::*;
 
 use crate::http::canvas_socket;
-use crate::services::{canvas::Canvas, moderation::Moderation};
+use crate::services::{
+    canvas::{Canvas, Protocol},
+    moderation::Moderation,
+};
 
 #[derive(serde::Deserialize)]
 pub struct Visitor {
@@ -18,6 +21,15 @@ fn default_color() -> u32 {
     0xe50000
 }
 
+impl Default for Visitor {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            color: default_color(),
+        }
+    }
+}
+
 pub async fn show(
     upgrade: WebSocketUpgrade,
     Query(visitor): Query<Visitor>,
@@ -26,7 +38,36 @@ pub async fn show(
     moderation: Inject<Moderation>,
     request: laravel::http::Request,
 ) -> Response {
-    connect(upgrade, visitor, headers, canvas, moderation, request, false).await
+    connect(
+        upgrade,
+        visitor,
+        headers,
+        canvas,
+        moderation,
+        request,
+        Protocol::RosterChanges,
+    )
+    .await
+}
+
+// Serves full rosters to tabs loaded before `/ws/rgb-roster`. Remove once they have reloaded.
+pub async fn show_runs(
+    upgrade: WebSocketUpgrade,
+    headers: HeaderMap,
+    canvas: Inject<Canvas>,
+    moderation: Inject<Moderation>,
+    request: laravel::http::Request,
+) -> Response {
+    connect(
+        upgrade,
+        Visitor::default(),
+        headers,
+        canvas,
+        moderation,
+        request,
+        Protocol::Runs,
+    )
+    .await
 }
 
 // Serves six-byte batches to tabs loaded before `/ws/rgb-runs`. Remove once they have reloaded.
@@ -37,11 +78,16 @@ pub async fn show_legacy(
     moderation: Inject<Moderation>,
     request: laravel::http::Request,
 ) -> Response {
-    let visitor = Visitor {
-        name: String::new(),
-        color: default_color(),
-    };
-    connect(upgrade, visitor, headers, canvas, moderation, request, true).await
+    connect(
+        upgrade,
+        Visitor::default(),
+        headers,
+        canvas,
+        moderation,
+        request,
+        Protocol::SixByte,
+    )
+    .await
 }
 
 async fn connect(
@@ -51,7 +97,7 @@ async fn connect(
     canvas: Inject<Canvas>,
     moderation: Inject<Moderation>,
     request: laravel::http::Request,
-    legacy: bool,
+    protocol: Protocol,
 ) -> Response {
     let origin_host = headers
         .get(header::ORIGIN)
@@ -71,6 +117,14 @@ async fn connect(
         .max_message_size(6144)
         .max_frame_size(6144)
         .on_upgrade(move |socket| async move {
-            canvas_socket::serve(socket, &canvas, &moderation, ip, (&visitor.name, visitor.color), legacy).await;
+            canvas_socket::serve(
+                socket,
+                &canvas,
+                &moderation,
+                ip,
+                (&visitor.name, visitor.color),
+                protocol,
+            )
+            .await;
         })
 }

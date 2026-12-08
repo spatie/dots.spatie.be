@@ -8,7 +8,7 @@ use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
 use tokio::sync::broadcast;
 
 use crate::services::{
-    canvas::{Canvas, SIZE},
+    canvas::{Canvas, Protocol, SIZE},
     moderation::Moderation,
 };
 
@@ -18,11 +18,11 @@ pub async fn serve(
     moderation: &Moderation,
     ip: IpAddr,
     (name, color): (&str, u32),
-    legacy: bool,
+    protocol: Protocol,
 ) {
     let visitor = canvas.join(name, color).await;
     tracing::info!(visitor, %ip, "Canvas connection joined");
-    if let Err(error) = run(socket, canvas, visitor, moderation, ip, legacy).await {
+    if let Err(error) = run(socket, canvas, visitor, moderation, ip, protocol).await {
         tracing::debug!(visitor, %error, "Canvas connection ended");
     }
     canvas.leave(visitor).await;
@@ -34,16 +34,9 @@ async fn run(
     visitor: u32,
     moderation: &Moderation,
     ip: IpAddr,
-    legacy: bool,
+    protocol: Protocol,
 ) -> Result<(), Error> {
-    let subscribe = async || {
-        if legacy {
-            canvas.subscribe_legacy().await
-        } else {
-            canvas.subscribe().await
-        }
-    };
-    let (snapshot, presence, mut changes) = subscribe().await;
+    let (snapshot, presence, mut changes) = canvas.subscribe(protocol).await;
     send(&mut socket, Message::Binary(snapshot)).await?;
 
     let mut identity = vec![4];
@@ -56,7 +49,6 @@ async fn run(
     let mut pending_presence: Option<Utf8Bytes> = None;
     let mut next_presence = tokio::time::Instant::now();
     let mut last_pong = Instant::now();
-    let mut last_lag: Option<Instant> = None;
     loop {
         tokio::select! {
             _ = heartbeat.tick() => {
@@ -72,10 +64,7 @@ async fn run(
                 let data = match change {
                     Ok(data) => data,
                     Err(broadcast::error::RecvError::Lagged(_)) => {
-                        // A second lag soon after a resync means this client can't keep up; resending the board would only add load.
-                        if last_lag.is_some_and(|at| at.elapsed() < Duration::from_secs(30)) { break; }
-                        last_lag = Some(Instant::now());
-                        let (snapshot, presence, receiver) = subscribe().await;
+                        let (snapshot, presence, receiver) = canvas.subscribe(protocol).await;
                         changes = receiver;
                         send(&mut socket, Message::Binary(presence)).await?;
                         snapshot

@@ -5,7 +5,8 @@ use crate::http::handlers::{canvas, canvas_captures, canvas_connections, canvas_
 pub fn routes(route: &mut Router) {
     route.get("/", canvas::show);
     route.get("/canvas/config", canvas::config);
-    route.get("/ws/rgb-runs", canvas_connections::show);
+    route.get("/ws/rgb-roster", canvas_connections::show);
+    route.get("/ws/rgb-runs", canvas_connections::show_runs);
     route.get("/ws/rgb-deflate", canvas_connections::show_legacy);
     route.get("/history", canvas_history::index);
     route.get("/history/captures", canvas_captures::index);

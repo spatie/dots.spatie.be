@@ -15,10 +15,21 @@ pub const PALETTE: [&str; 16] = [
 const SNAPSHOT: &str = "canvas-v3.bin";
 const MAX_CURSORS: usize = 64;
 
+// Each format change gets its own endpoint and channel, so older open tabs never receive messages they can't read.
+#[derive(Clone, Copy)]
+pub enum Protocol {
+    // `/ws/rgb-deflate`: six-byte batches and full rosters. Remove once those tabs have reloaded.
+    SixByte,
+    // `/ws/rgb-runs`: run batches and full rosters. Remove once those tabs have reloaded.
+    Runs,
+    // `/ws/rgb-roster`: run batches and roster changes.
+    RosterChanges,
+}
+
 pub struct Canvas {
     state: Mutex<State>,
     changes: broadcast::Sender<Bytes>,
-    // Tabs loaded before `/ws/rgb-runs` still decode six-byte batches. Remove once they have reloaded.
+    runs_changes: broadcast::Sender<Bytes>,
     legacy_changes: broadcast::Sender<Bytes>,
     snapshot: Mutex<Option<(u64, Bytes)>>,
 }
@@ -30,7 +41,7 @@ struct State {
     next_visitor: u32,
     joined_or_renamed: BTreeSet<u32>,
     left: BTreeSet<u32>,
-    // Each moved visitor's move sequence number, so the most recent moves are sent first.
+    // When each moved visitor first started waiting, so the longest-waiting cursors are sent first.
     moved: BTreeMap<u32, u64>,
     moves: u64,
     changed: u64,
@@ -74,10 +85,10 @@ impl State {
         bytes.into()
     }
 
-    // Sends at most MAX_CURSORS of the most recently moved cursors; the rest wait for a later update.
+    // Sends the MAX_CURSORS cursors that have waited longest, with their latest positions, so none waits forever.
     fn take_cursors(&mut self) -> Bytes {
         let mut moved: Vec<_> = self.moved.iter().map(|(&id, &at)| (at, id)).collect();
-        moved.sort_unstable_by(|a, b| b.cmp(a));
+        moved.sort_unstable();
         moved.truncate(MAX_CURSORS);
         let mut bytes = Vec::with_capacity(9 + moved.len() * 8);
         bytes.push(5);
@@ -134,8 +145,9 @@ impl Canvas {
                 announced_changed: changed,
                 saved_changed,
             }),
-            // About five seconds of updates, so a briefly slow client catches up instead of needing a full snapshot.
+            // A few seconds of updates, so a briefly slow client catches up instead of needing a full snapshot.
             changes: broadcast::channel(256).0,
+            runs_changes: broadcast::channel(256).0,
             legacy_changes: broadcast::channel(256).0,
             snapshot: Mutex::new(None),
         })
@@ -144,15 +156,12 @@ impl Canvas {
     // Presence and receiver are read under one lock so no queued cursor delta is older than the presence it follows.
     // Any snapshot taken after subscribing is safe, because later batches only repeat changes it already holds.
     // Concurrent callers wait for one compression and share it instead of each compressing the board.
-    pub async fn subscribe(&self) -> (Bytes, Bytes, broadcast::Receiver<Bytes>) {
-        self.subscribe_to(&self.changes).await
-    }
-
-    pub async fn subscribe_legacy(&self) -> (Bytes, Bytes, broadcast::Receiver<Bytes>) {
-        self.subscribe_to(&self.legacy_changes).await
-    }
-
-    async fn subscribe_to(&self, changes: &broadcast::Sender<Bytes>) -> (Bytes, Bytes, broadcast::Receiver<Bytes>) {
+    pub async fn subscribe(&self, protocol: Protocol) -> (Bytes, Bytes, broadcast::Receiver<Bytes>) {
+        let changes = match protocol {
+            Protocol::SixByte => &self.legacy_changes,
+            Protocol::Runs => &self.runs_changes,
+            Protocol::RosterChanges => &self.changes,
+        };
         let (changed, presence, receiver) = {
             let state = self.state.lock().await;
             (state.changed, state.presence(), changes.subscribe())
@@ -284,7 +293,7 @@ impl Canvas {
             visitor.position = position;
             state.moves += 1;
             let at = state.moves;
-            state.moved.insert(id, at);
+            state.moved.entry(id).or_insert(at);
         }
         true
     }
@@ -304,14 +313,22 @@ impl Canvas {
     pub async fn flush(&self) {
         let mut state = self.state.lock().await;
         if !state.joined_or_renamed.is_empty() || !state.left.is_empty() {
-            let changes = state.take_roster_changes();
-            self.broadcast(changes);
+            if self.runs_changes.receiver_count() + self.legacy_changes.receiver_count() > 0 {
+                let roster = state.presence();
+                let _ = self.runs_changes.send(roster.clone());
+                let _ = self.legacy_changes.send(roster);
+            }
+            let _ = self.changes.send(state.take_roster_changes());
         }
         if state.pending.is_empty() {
             return;
         }
         let pending = std::mem::take(&mut state.pending);
-        let _ = self.changes.send(batch_message(&pending));
+        let batch = batch_message(&pending);
+        if self.runs_changes.receiver_count() > 0 {
+            let _ = self.runs_changes.send(batch.clone());
+        }
+        let _ = self.changes.send(batch);
         if self.legacy_changes.receiver_count() > 0 {
             let _ = self.legacy_changes.send(legacy_batch_message(&pending));
         }
@@ -319,6 +336,7 @@ impl Canvas {
 
     fn broadcast(&self, message: Bytes) {
         let _ = self.changes.send(message.clone());
+        let _ = self.runs_changes.send(message.clone());
         let _ = self.legacy_changes.send(message);
     }
 
