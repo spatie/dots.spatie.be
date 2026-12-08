@@ -83,7 +83,9 @@ async fn connect(
         return StatusCode::FORBIDDEN.into_response();
     }
 
+    // Client messages are at most 6 KB, so the default 128 KB read buffer per connection is mostly unused.
     upgrade
+        .read_buffer_size(8 * 1024)
         .max_message_size(6144)
         .max_frame_size(6144)
         .on_upgrade(move |socket| async move {
