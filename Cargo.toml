@@ -21,6 +21,7 @@ tokio = { version = "1", features = ["fs", "io-util", "macros", "process", "sync
 tracing = "0.1"
 flareapp = { version = "0.3.4", features = ["laravel"] }
 png = "0.18"
+base64 = "0.22"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 
 [dev-dependencies]

@@ -8,6 +8,7 @@ use crate::{
         canvas::Canvas,
         canvas_history::CanvasHistory,
         canvas_timelapse::CanvasTimelapse,
+        content_check::ContentCheck,
         moderation::{self, Moderation},
     },
 };
@@ -22,6 +23,7 @@ pub fn configure() -> ApplicationBuilder {
             app.singleton(async |_| CanvasHistory::load().await);
             app.singleton(async |_| CanvasTimelapse::load().await);
             app.singleton(async |_| Moderation::load().await);
+            app.singleton(async |_| Ok(ContentCheck::default()));
         })
         .booted(async |app| {
             app.resolve::<Canvas>().await?;
@@ -77,6 +79,19 @@ pub fn configure() -> ApplicationBuilder {
                     timelapse.upgrade().await
                 })
                 .name("upgrade-canvas-timelapse")
+                .when(|host| host.is_server())
+                .immediately();
+            ticks
+                .every(
+                    1.minute(),
+                    async |check: Inject<ContentCheck>,
+                           canvas: Inject<Canvas>,
+                           history: Inject<CanvasHistory>,
+                           timelapse: Inject<CanvasTimelapse>| {
+                        check.check(&canvas, &history, &timelapse).await
+                    },
+                )
+                .name("check-canvas-content")
                 .when(|host| host.is_server())
                 .immediately();
             // Only runs at shutdown in practice, so a deploy saves the partial hour.

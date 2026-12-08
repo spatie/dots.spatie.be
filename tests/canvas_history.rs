@@ -1,9 +1,19 @@
 use std::io::Cursor;
 
-use app::services::{canvas::Canvas, canvas_history::CanvasHistory, canvas_timelapse::CanvasTimelapse};
-use laravel::{storage, testing::prelude::*, time::Timestamp};
+use app::services::{
+    canvas::Canvas, canvas_history::CanvasHistory, canvas_timelapse::CanvasTimelapse, content_check::ContentCheck,
+};
+use laravel::{http::client, storage, testing::prelude::*, time::Timestamp};
 
 fn history_app() -> Application {
+    history_builder().create()
+}
+
+fn cutting_app() -> Application {
+    history_builder().with_env("CONTENT_CHECK_CUT", "true").create()
+}
+
+fn history_builder() -> laravel::foundation::ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_envs([
@@ -11,8 +21,10 @@ fn history_app() -> Application {
             ("SESSION_DRIVER", "cookie"),
             ("CACHE_STORE", "memory"),
             ("QUEUE_CONNECTION", "sync"),
+            ("OPENAI_API_KEY", "test-key"),
         ])
         .with_services(|app| {
+            app.singleton(async |_| Ok(ContentCheck::default()));
             app.singleton(async |_| Canvas::load().await);
             app.singleton(async |_| CanvasHistory::load().await);
             app.singleton(async |_| CanvasTimelapse::load().await);
@@ -20,7 +32,6 @@ fn history_app() -> Application {
         .with_routing(|routing, _| {
             routing.web(app::routes::web::routes).routes(app::routes::web::files);
         })
-        .create()
 }
 
 #[laravel::test(app = history_app)]
@@ -658,5 +669,103 @@ async fn timelapse_keeps_segments_from_replaced_servers_and_re_encodes_old_files
         .assert_ok()
         .assert_see("#EXTINF:0.100,\n")
         .assert_see(&format!("/history/timelapse/v2/segments/{old}\n"));
+    Ok(())
+}
+
+#[laravel::test(app = history_app)]
+async fn flagged_board_content_is_only_logged_by_default(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let http = client::fake()
+        .with(
+            "api.openai.com/*",
+            json!({"results": [{"categories": {"sexual": true, "violence/graphic": false}}]}),
+        )
+        .prevent_stray_requests();
+    let (canvas, history, timelapse, check) = (
+        app.resolve::<Canvas>().await,
+        app.resolve::<CanvasHistory>().await,
+        app.resolve::<CanvasTimelapse>().await,
+        app.resolve::<ContentCheck>().await,
+    );
+    app.travel_to("2026-12-04T12:00:00Z".parse::<Timestamp>()?);
+    let start = laravel::now().timestamp().as_second();
+    timelapse.record(&canvas).await?;
+    history.capture(&canvas).await?;
+    check.check(&canvas, &history, &timelapse).await?;
+    timelapse.finish().await?;
+
+    http.assert_sent_count(1);
+    assert!(!storage::exists("timelapse/cuts.json").await?);
+    assert!(storage::exists("timelapse/2026-12-04/12-00-00.mp4").await?);
+    assert_eq!(history.capture_times().await, [start]);
+    Ok(())
+}
+
+#[laravel::test(app = cutting_app)]
+async fn flagged_board_content_is_cut_from_the_timelapse_and_history(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let verdict = |flagged: bool| json!({"results": [{"categories": {"sexual": flagged, "violence/graphic": false}}]});
+    let http = client::fake()
+        .with(
+            "api.openai.com/*",
+            client::sequence()
+                .push(verdict(false))
+                .push(verdict(true))
+                .push(verdict(false)),
+        )
+        .prevent_stray_requests();
+    let (canvas, history, timelapse, check) = (
+        app.resolve::<Canvas>().await,
+        app.resolve::<CanvasHistory>().await,
+        app.resolve::<CanvasTimelapse>().await,
+        app.resolve::<ContentCheck>().await,
+    );
+    app.travel_to("2026-12-05T12:00:00Z".parse::<Timestamp>()?);
+    let start = laravel::now().timestamp().as_second();
+    timelapse.record(&canvas).await?;
+    history.capture(&canvas).await?;
+    check.check(&canvas, &history, &timelapse).await?;
+    // An unchanged board isn't sent again.
+    check.check(&canvas, &history, &timelapse).await?;
+
+    // Saves the 12:00 segment, which the stretch flagged below overlaps.
+    app.travel(10.minutes());
+    canvas.place(&[0, 0, 0, 255, 0, 0]).await?;
+    timelapse.record(&canvas).await?;
+    history.capture(&canvas).await?;
+    check.check(&canvas, &history, &timelapse).await?;
+    app.travel(1.minute());
+    canvas.place(&[0, 0, 0, 255, 255, 255]).await?;
+    check.check(&canvas, &history, &timelapse).await?;
+    app.travel(9.minutes());
+    timelapse.record(&canvas).await?;
+    history.capture(&canvas).await?;
+    timelapse.finish().await?;
+
+    http.assert_sent_count(3).assert_sent(|request| {
+        request.has_header("authorization", "Bearer test-key")
+            && request.json::<serde_json::Value>().unwrap()["input"][0]["image_url"]["url"]
+                .as_str()
+                .unwrap()
+                .starts_with("data:image/png;base64,")
+    });
+    let index: serde_json::Value = storage::json("timelapse/index-v2.json").await?;
+    let starts: Vec<_> = index
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|segment| segment[0].as_i64().unwrap())
+        .collect();
+    assert_eq!(starts, [start + 1200]);
+    assert!(!storage::exists("timelapse/2026-12-05/12-00-00.mp4").await?);
+    assert!(!storage::exists("timelapse/2026-12-05/12-10-00.mp4").await?);
+    assert_eq!(
+        storage::json::<serde_json::Value>("timelapse/cuts.json").await?,
+        json!([[start, start + 660]])
+    );
+    assert_eq!(history.capture_times().await, [start + 1200]);
+    app.get(format!("/history/images/{}", start + 600))
+        .await
+        .assert_not_found();
     Ok(())
 }

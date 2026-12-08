@@ -181,7 +181,7 @@ fn retention_cutoff() -> i64 {
     laravel::now().minus(6.months()).timestamp().as_second()
 }
 
-fn encode_png(pixels: &[u8]) -> laravel::Result<Vec<u8>> {
+pub fn encode_png(pixels: &[u8]) -> laravel::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     {
         let mut encoder = png::Encoder::new(&mut bytes, SIZE as u32, SIZE as u32);
