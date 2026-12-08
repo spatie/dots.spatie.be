@@ -87,10 +87,7 @@ impl Canvas {
                     "Canvas snapshot is corrupt; refusing to overwrite it",
                 ));
             }
-            Err(error) if error.is::<storage::NotFound>() => {
-                let (pixels, changed) = load_palette_canvas().await?;
-                (pixels, changed, None)
-            }
+            Err(error) if error.is::<storage::NotFound>() => (vec![255; SIZE * SIZE * 3], 0, None),
             Err(error) => return Err(error),
         };
 
@@ -351,58 +348,4 @@ fn compressed_message(kind: u8, data: &[u8]) -> Bytes {
     let mut encoder = ZlibEncoder::new(vec![kind], Compression::default());
     encoder.write_all(data).expect("Writing to memory cannot fail");
     encoder.finish().expect("Writing to memory cannot fail").into()
-}
-
-async fn load_palette_canvas() -> laravel::Result<(Vec<u8>, u64)> {
-    let (indexed, changed) = match storage::get("canvas-v2.bin").await {
-        Ok(bytes) if bytes.len() == 8 + SIZE * SIZE => {
-            (bytes[8..].to_vec(), u64::from_le_bytes(bytes[..8].try_into()?))
-        }
-        Ok(_) => {
-            return Err(laravel::abort_with(
-                500,
-                "Canvas snapshot is corrupt; refusing to overwrite it",
-            ));
-        }
-        Err(error) if error.is::<storage::NotFound>() => (load_original_canvas().await?, 0),
-        Err(error) => return Err(error),
-    };
-    let palette: Vec<_> = PALETTE
-        .iter()
-        .map(|hex| u32::from_str_radix(&hex[1..], 16))
-        .collect::<Result<_, _>>()?;
-    let mut pixels = Vec::with_capacity(SIZE * SIZE * 3);
-    for index in indexed {
-        let Some(color) = palette.get(index as usize) else {
-            return Err(laravel::abort_with(
-                500,
-                "Canvas snapshot is corrupt; refusing to overwrite it",
-            ));
-        };
-        pixels.extend_from_slice(&color.to_be_bytes()[1..]);
-    }
-    Ok((pixels, changed))
-}
-
-async fn load_original_canvas() -> laravel::Result<Vec<u8>> {
-    let original = match storage::get("canvas-v1.bin").await {
-        Ok(bytes) => bytes,
-        Err(error) if error.is::<storage::NotFound>() => return Ok(vec![0; SIZE * SIZE]),
-        Err(error) => return Err(error),
-    };
-    let original_size = 500;
-    if original.len() != original_size * original_size {
-        return Err(laravel::abort_with(
-            500,
-            "Original canvas snapshot is corrupt; refusing to overwrite it",
-        ));
-    }
-
-    let mut pixels = vec![0; SIZE * SIZE];
-    let offset = (SIZE - original_size) / 2;
-    for (y, row) in original.chunks_exact(original_size).enumerate() {
-        let start = (y + offset) * SIZE + offset;
-        pixels[start..start + original_size].copy_from_slice(row);
-    }
-    Ok(pixels)
 }

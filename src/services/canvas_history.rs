@@ -25,23 +25,18 @@ struct State {
 }
 
 #[derive(Deserialize)]
-#[serde(untagged)]
-enum Index {
-    Current {
-        captures: Vec<i64>,
-        captured_changed: Option<u64>,
-    },
-    Legacy(Vec<i64>),
+struct Index {
+    captures: Vec<i64>,
+    captured_changed: Option<u64>,
 }
 
 impl CanvasHistory {
     pub async fn load() -> laravel::Result<Self> {
         let (captures, captured_changed) = match storage::json::<Index>(INDEX).await {
-            Ok(Index::Current {
+            Ok(Index {
                 captures,
                 captured_changed,
             }) => (captures, captured_changed),
-            Ok(Index::Legacy(captures)) => (captures, None),
             Err(error) if error.is::<storage::NotFound>() => (Vec::new(), None),
             Err(error) => return Err(error),
         };
@@ -134,20 +129,11 @@ impl CanvasHistory {
         Ok(())
     }
 
-    pub async fn page(&self, page: usize) -> Value {
-        self.captures(page, None).await
-    }
-
-    pub async fn captures(&self, page: usize, before: Option<i64>) -> Value {
+    pub async fn captures(&self, before: Option<i64>) -> Value {
         let state = self.state.lock().await;
         let cutoff = retention_cutoff();
         let captures = &state.captures[state.captures.partition_point(|&at| at < cutoff)..];
-        let pages = captures.len().div_ceil(PAGE_SIZE).max(1);
-        let page = page.clamp(1, pages);
-        let end = before.map_or_else(
-            || captures.len().saturating_sub((page - 1) * PAGE_SIZE),
-            |before| captures.partition_point(|&at| at < before),
-        );
+        let end = before.map_or(captures.len(), |before| captures.partition_point(|&at| at < before));
         let start = end.saturating_sub(PAGE_SIZE);
         let items: Vec<_> = captures[start..end].iter().rev().copied().collect();
         let now = laravel::now().timestamp().as_second();
@@ -158,9 +144,7 @@ impl CanvasHistory {
         json!({
             "captures": items,
             "total": captures.len(),
-            "page": page,
-            "pages": pages,
-            "per_page": PAGE_SIZE,
+        "per_page": PAGE_SIZE,
             "next_before": if start > 0 { items.last().copied() } else { None },
             "server_time": now,
             "capture_interval_seconds": CAPTURE_INTERVAL,
