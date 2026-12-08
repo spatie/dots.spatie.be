@@ -149,7 +149,7 @@ async fn submissions_have_private_server_ip_evidence_and_bans_cover_existing_con
             async move { axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).await },
         );
     let make_request = || {
-        let mut request = format!("ws://{address}/ws/rgb-deflate").into_client_request().unwrap();
+        let mut request = format!("ws://{address}/ws/rgb-runs").into_client_request().unwrap();
         request
             .headers_mut()
             .insert("Origin", format!("http://{address}").parse().unwrap());

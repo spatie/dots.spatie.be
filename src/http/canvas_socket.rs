@@ -12,10 +12,10 @@ use crate::services::{
     moderation::Moderation,
 };
 
-pub async fn serve(socket: WebSocket, canvas: &Canvas, moderation: &Moderation, ip: IpAddr) {
+pub async fn serve(socket: WebSocket, canvas: &Canvas, moderation: &Moderation, ip: IpAddr, legacy: bool) {
     let visitor = canvas.join().await;
     tracing::info!(visitor, %ip, "Canvas connection joined");
-    if let Err(error) = run(socket, canvas, visitor, moderation, ip).await {
+    if let Err(error) = run(socket, canvas, visitor, moderation, ip, legacy).await {
         tracing::debug!(visitor, %error, "Canvas connection ended");
     }
     canvas.leave(visitor).await;
@@ -27,8 +27,16 @@ async fn run(
     visitor: u32,
     moderation: &Moderation,
     ip: IpAddr,
+    legacy: bool,
 ) -> Result<(), Error> {
-    let (snapshot, presence, mut changes) = canvas.subscribe().await;
+    let subscribe = async || {
+        if legacy {
+            canvas.subscribe_legacy().await
+        } else {
+            canvas.subscribe().await
+        }
+    };
+    let (snapshot, presence, mut changes) = subscribe().await;
     send(&mut socket, Message::Binary(snapshot)).await?;
 
     let mut identity = vec![4];
@@ -55,7 +63,7 @@ async fn run(
                 let data = match change {
                     Ok(data) => data,
                     Err(broadcast::error::RecvError::Lagged(_)) => {
-                        let (snapshot, presence, receiver) = canvas.subscribe().await;
+                        let (snapshot, presence, receiver) = subscribe().await;
                         changes = receiver;
                         send(&mut socket, Message::Binary(presence)).await?;
                         snapshot

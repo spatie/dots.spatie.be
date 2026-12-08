@@ -1581,7 +1581,7 @@
       function connect() {
         if (!active) return;
         socket = new WebSocket(
-          `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/rgb-deflate`,
+          `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/rgb-runs`,
         );
         socket.binaryType = "arraybuffer";
         // Snapshots inflate asynchronously, so later messages wait for them to keep their order.
@@ -1591,10 +1591,13 @@
             .then(() => target.readyState === WebSocket.OPEN && receive(new Uint8Array(data)))
             .catch(() => target.close());
         };
+        async function inflate(bytes) {
+          const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"));
+          return new Uint8Array(await new Response(stream).arrayBuffer());
+        }
         async function receive(bytes) {
           if (bytes[0] === 0) {
-            const stream = new Blob([bytes.subarray(1)]).stream().pipeThrough(new DecompressionStream("deflate"));
-            const rgb = new Uint8Array(await new Response(stream).arrayBuffer());
+            const rgb = await inflate(bytes.subarray(1));
             if (rgb.length !== size * size * 3) throw new Error("Invalid snapshot");
             for (let index = 0, i = 0; index < pixels.length; index++, i += 3)
               pixels[index] = (rgb[i] << 16) | (rgb[i + 1] << 8) | rgb[i + 2];
@@ -1610,10 +1613,24 @@
             } else feedback("");
             status();
           } else if (bytes[0] === 1) {
-            for (let i = 1; i + 5 < bytes.length; i += 6) {
-              const index = bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16);
-              if (outgoing.has(index)) continue;
-              setPixel(index, (bytes[i + 3] << 16) | (bytes[i + 4] << 8) | bytes[i + 5]);
+            const runs = await inflate(bytes.subarray(1));
+            let i = 0;
+            const varint = () => {
+              let value = 0;
+              for (let shift = 0; ; shift += 7) {
+                if (i >= runs.length || shift > 21) throw new Error("Invalid batch");
+                const byte = runs[i++];
+                value += (byte & 127) * 2 ** shift;
+                if (byte < 128) return value;
+              }
+            };
+            for (let index = 0; i < runs.length; ) {
+              index += varint();
+              const end = index + varint();
+              if (end > pixels.length || i + (end - index) * 3 > runs.length) throw new Error("Invalid batch");
+              for (; index < end; index++, i += 3) {
+                if (!outgoing.has(index)) setPixel(index, (runs[i] << 16) | (runs[i + 1] << 8) | runs[i + 2]);
+              }
             }
           } else if (bytes[0] === 2) {
             pendingAcks = Math.max(0, pendingAcks - 1);

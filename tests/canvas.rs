@@ -1,5 +1,5 @@
 use app::services::canvas::{Canvas, PlacementError};
-use app::testing::inflate_snapshot;
+use app::testing::{inflate_batch, inflate_snapshot};
 use futures_util::{SinkExt, StreamExt};
 use laravel::storage;
 use laravel::testing::prelude::*;
@@ -39,7 +39,7 @@ async fn rapid_cursor_updates_keep_the_latest_name_and_position(app: Application
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
     let server = tokio::spawn(async move { axum::serve(listener, app.into_router()).await });
-    let mut request = format!("ws://{address}/ws/rgb-deflate").into_client_request()?;
+    let mut request = format!("ws://{address}/ws/rgb-runs").into_client_request()?;
     request
         .headers_mut()
         .insert("Origin", format!("http://{address}").parse()?);
@@ -88,20 +88,26 @@ async fn placements_are_batched_and_new_clients_receive_the_current_canvas(_app:
     storage::fake("local")?;
     let canvas = Canvas::load().await?;
     let (initial, _, mut changes) = canvas.subscribe().await;
+    let (_, _, mut legacy_changes) = canvas.subscribe_legacy().await;
     assert!(inflate_snapshot(&initial).iter().all(|&byte| byte == 255));
 
     canvas.place(&[3, 2, 3, 18, 171, 239, 1, 1, 0, 0, 255, 1]).await?;
-    canvas.place(&[3, 2, 3, 254, 0, 128]).await?;
+    canvas.place(&[3, 2, 3, 254, 0, 128, 2, 1, 0, 9, 8, 7]).await?;
     assert!(changes.try_recv().is_err());
     canvas.flush().await;
-    assert_eq!(&changes.recv().await.unwrap()[..], &[5, 3, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(&changes.recv().await.unwrap()[..], &[5, 4, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(
-        &changes.recv().await.unwrap()[..],
-        &[1, 1, 1, 0, 0, 255, 1, 3, 2, 3, 254, 0, 128]
+        inflate_batch(&changes.recv().await.unwrap()),
+        [(257, [0, 255, 1]), (258, [9, 8, 7]), (197_123, [254, 0, 128])]
+    );
+    assert_eq!(&legacy_changes.recv().await.unwrap()[..], &[5, 4, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(
+        &legacy_changes.recv().await.unwrap()[..],
+        &[1, 1, 1, 0, 0, 255, 1, 2, 1, 0, 9, 8, 7, 3, 2, 3, 254, 0, 128]
     );
 
     let snapshot = inflate_snapshot(&canvas.subscribe().await.0);
-    assert_eq!(&snapshot[771..774], &[0, 255, 1]);
+    assert_eq!(&snapshot[771..777], &[0, 255, 1, 9, 8, 7]);
     assert_eq!(&snapshot[591_369..591_372], &[254, 0, 128]);
     Ok(())
 }
