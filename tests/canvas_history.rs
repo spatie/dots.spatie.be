@@ -6,6 +6,14 @@ use app::services::{
 use laravel::{http::client, storage, testing::prelude::*, time::Timestamp};
 
 fn history_app() -> Application {
+    history_builder().create()
+}
+
+fn cutting_app() -> Application {
+    history_builder().with_env("CONTENT_CHECK_CUT", "true").create()
+}
+
+fn history_builder() -> laravel::foundation::ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_envs([
@@ -24,7 +32,6 @@ fn history_app() -> Application {
         .with_routing(|routing, _| {
             routing.web(app::routes::web::routes).routes(app::routes::web::files);
         })
-        .create()
 }
 
 #[laravel::test(app = history_app)]
@@ -666,6 +673,34 @@ async fn timelapse_keeps_segments_from_replaced_servers_and_re_encodes_old_files
 }
 
 #[laravel::test(app = history_app)]
+async fn flagged_board_content_is_only_logged_by_default(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let _http = client::fake()
+        .with(
+            "api.openai.com/*",
+            json!({"results": [{"categories": {"sexual": true, "violence/graphic": false}}]}),
+        )
+        .prevent_stray_requests();
+    let (canvas, history, timelapse, check) = (
+        app.resolve::<Canvas>().await,
+        app.resolve::<CanvasHistory>().await,
+        app.resolve::<CanvasTimelapse>().await,
+        app.resolve::<ContentCheck>().await,
+    );
+    app.travel_to("2026-12-04T12:00:00Z".parse::<Timestamp>()?);
+    let start = laravel::now().timestamp().as_second();
+    timelapse.record(&canvas).await?;
+    history.capture(&canvas).await?;
+    check.check(&canvas, &history, &timelapse).await?;
+    timelapse.finish().await?;
+
+    assert!(!storage::exists("timelapse/cuts.json").await?);
+    assert!(storage::exists("timelapse/2026-12-04/12-00-00.mp4").await?);
+    assert_eq!(history.capture_times().await, [start]);
+    Ok(())
+}
+
+#[laravel::test(app = cutting_app)]
 async fn flagged_board_content_is_cut_from_the_timelapse_and_history(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
     let verdict = |flagged: bool| json!({"results": [{"categories": {"sexual": flagged, "violence/graphic": false}}]});

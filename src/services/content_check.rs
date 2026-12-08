@@ -20,10 +20,13 @@ pub struct OpenAi {
     /// Without a key, the board isn't checked.
     #[env("OPENAI_API_KEY")]
     pub api_key: Option<String>,
+    /// Without it, flagged stretches are only logged for review.
+    #[env("CONTENT_CHECK_CUT", default = false)]
+    pub cut: bool,
 }
 
-/// Checks the board with OpenAI's moderation model and cuts flagged stretches from the timelapse
-/// and the capture history.
+/// Checks the board with OpenAI's moderation model and logs flagged stretches. With cutting on,
+/// it also cuts them from the timelapse and the capture history.
 #[derive(Default)]
 pub struct ContentCheck {
     state: Mutex<State>,
@@ -43,7 +46,11 @@ impl ContentCheck {
         history: &CanvasHistory,
         timelapse: &CanvasTimelapse,
     ) -> laravel::Result<()> {
-        let Some(key) = laravel::config().section::<OpenAi>().api_key.clone() else {
+        let OpenAi {
+            api_key: Some(key),
+            cut,
+        } = laravel::config().section::<OpenAi>().clone()
+        else {
             return Ok(());
         };
         let now = laravel::now().timestamp().as_second();
@@ -53,9 +60,13 @@ impl ContentCheck {
             None => state.flagged_since.is_some(),
             Some((pixels, changed)) => {
                 let png = task::spawn_blocking(move || encode_png(&pixels)).await??;
-                let flagged = flagged(&key, &png).await?;
+                let categories = flagged_categories(&key, &png).await?;
                 state.changed = Some(changed);
-                flagged
+                if !categories.is_empty() {
+                    let review = laravel::url::to(&format!("/timelapse?at={now}"));
+                    tracing::warn!(?categories, %review, "Flagged canvas content");
+                }
+                !categories.is_empty()
             }
         };
 
@@ -67,6 +78,13 @@ impl ContentCheck {
             (false, None) => return Ok(()),
         };
         state.flagged_since = flagged.then_some(from);
+        if !flagged {
+            let review = laravel::url::to(&format!("/timelapse?at={from}"));
+            tracing::warn!(from, to = now, %review, "Flagged canvas content stretch ended");
+        }
+        if !cut {
+            return Ok(());
+        }
         tracing::warn!(from, to = now, flagged, "Cut flagged canvas content from the timelapse");
         timelapse.cut(from, now).await?;
         let captures: BTreeSet<i64> = history
@@ -79,7 +97,7 @@ impl ContentCheck {
     }
 }
 
-async fn flagged(key: &str, png: &[u8]) -> laravel::Result<bool> {
+async fn flagged_categories(key: &str, png: &[u8]) -> laravel::Result<Vec<&'static str>> {
     let image = base64::engine::general_purpose::STANDARD.encode(png);
     let response = client::post(MODERATIONS)
         .token(key)
@@ -97,5 +115,8 @@ async fn flagged(key: &str, png: &[u8]) -> laravel::Result<bool> {
     }
     let body: Value = response.json()?;
     let categories = &body["results"][0]["categories"];
-    Ok(BLOCKED.iter().any(|category| categories[category] == true))
+    Ok(BLOCKED
+        .into_iter()
+        .filter(|category| categories[category] == true)
+        .collect())
 }

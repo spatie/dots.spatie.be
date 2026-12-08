@@ -83,7 +83,11 @@ Run control commands sequentially. These storage-backed controls share the canva
 
 ### Automatic content check
 
-With `OPENAI_API_KEY` set, the server sends the board to OpenAI's free `omni-moderation-latest` model once a minute, only when pixels changed since the last check. When it flags `sexual` or `violence/graphic` content, the stretch from the last clean check until the next clean check is cut: overlapping timelapse segments are deleted, cuts are listed in `timelapse/cuts.json` so later saves, merges, and re-encodes drop them too, and PNG captures in that stretch are removed. The live board is left alone. Edge caches may still serve removed files until they are purged. Without the key, nothing is checked.
+With `OPENAI_API_KEY` set, the server sends the board to OpenAI's free `omni-moderation-latest` model once a minute, only when pixels changed since the last check. A board counts as flagged when the model flags `sexual` or `violence/graphic` content. Without the key, nothing is checked.
+
+By default this is a dry run. Each flagged check logs a `Flagged canvas content` warning to Flare, and the first clean check after it logs `Flagged canvas content stretch ended` with the stretch's `from` and `to` times. Both include a `review` link to `/timelapse?at=<unix seconds>`, which plays the timelapse from that moment. Footage shows up there once its 10-minute segment is saved.
+
+Set `CONTENT_CHECK_CUT=true` to also cut flagged stretches, from the last clean check until the next clean check: overlapping timelapse segments are deleted, cuts are listed in `timelapse/cuts.json` so later saves, merges, and re-encodes drop them too, and PNG captures in that stretch are removed. The live board is left alone. Edge caches may still serve removed files until they are purged.
 
 ### POC limits
 
