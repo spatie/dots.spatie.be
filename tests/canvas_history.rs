@@ -675,7 +675,7 @@ async fn timelapse_keeps_segments_from_replaced_servers_and_re_encodes_old_files
 #[laravel::test(app = history_app)]
 async fn flagged_board_content_is_only_logged_by_default(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
-    let _http = client::fake()
+    let http = client::fake()
         .with(
             "api.openai.com/*",
             json!({"results": [{"categories": {"sexual": true, "violence/graphic": false}}]}),
@@ -694,6 +694,7 @@ async fn flagged_board_content_is_only_logged_by_default(app: Application) -> la
     check.check(&canvas, &history, &timelapse).await?;
     timelapse.finish().await?;
 
+    http.assert_sent_count(1);
     assert!(!storage::exists("timelapse/cuts.json").await?);
     assert!(storage::exists("timelapse/2026-12-04/12-00-00.mp4").await?);
     assert_eq!(history.capture_times().await, [start]);
@@ -725,10 +726,10 @@ async fn flagged_board_content_is_cut_from_the_timelapse_and_history(app: Applic
     history.capture(&canvas).await?;
     check.check(&canvas, &history, &timelapse).await?;
     // An unchanged board isn't sent again.
-    app.travel(9.minutes());
     check.check(&canvas, &history, &timelapse).await?;
 
-    app.travel(1.minute());
+    // Saves the 12:00 segment, which the stretch flagged below overlaps.
+    app.travel(10.minutes());
     canvas.place(&[0, 0, 0, 255, 0, 0]).await?;
     timelapse.record(&canvas).await?;
     history.capture(&canvas).await?;
@@ -738,6 +739,7 @@ async fn flagged_board_content_is_cut_from_the_timelapse_and_history(app: Applic
     check.check(&canvas, &history, &timelapse).await?;
     app.travel(9.minutes());
     timelapse.record(&canvas).await?;
+    history.capture(&canvas).await?;
     timelapse.finish().await?;
 
     http.assert_sent_count(3).assert_sent(|request| {
@@ -754,13 +756,14 @@ async fn flagged_board_content_is_cut_from_the_timelapse_and_history(app: Applic
         .iter()
         .map(|segment| segment[0].as_i64().unwrap())
         .collect();
-    assert_eq!(starts, [start, start + 1200]);
+    assert_eq!(starts, [start + 1200]);
+    assert!(!storage::exists("timelapse/2026-12-05/12-00-00.mp4").await?);
     assert!(!storage::exists("timelapse/2026-12-05/12-10-00.mp4").await?);
     assert_eq!(
         storage::json::<serde_json::Value>("timelapse/cuts.json").await?,
-        json!([[start + 540, start + 660]])
+        json!([[start, start + 660]])
     );
-    assert_eq!(history.capture_times().await, [start]);
+    assert_eq!(history.capture_times().await, [start + 1200]);
     app.get(format!("/history/images/{}", start + 600))
         .await
         .assert_not_found();

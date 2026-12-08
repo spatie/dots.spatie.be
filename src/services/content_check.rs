@@ -56,44 +56,48 @@ impl ContentCheck {
         let now = laravel::now().timestamp().as_second();
         let mut state = self.state.lock().await;
         // An unchanged board keeps its last verdict.
-        let flagged = match canvas.pixels_if_changed(state.changed).await {
-            None => state.flagged_since.is_some(),
+        let (flagged, changed) = match canvas.pixels_if_changed(state.changed).await {
+            None => (state.flagged_since.is_some(), state.changed),
             Some((pixels, changed)) => {
                 let png = task::spawn_blocking(move || encode_png(&pixels)).await??;
                 let categories = flagged_categories(&key, &png).await?;
-                state.changed = Some(changed);
                 if !categories.is_empty() {
                     let review = laravel::url::to(&format!("/timelapse?at={now}"));
                     tracing::warn!(?categories, %review, "Flagged canvas content");
                 }
-                !categories.is_empty()
+                (!categories.is_empty(), Some(changed))
             }
         };
 
         // A flagged stretch runs from the last clean check to the first clean check after it.
-        let checked_at = state.checked_at.replace(now);
         let from = match (flagged, state.flagged_since) {
-            (true, None) => checked_at.unwrap_or(now - 60),
-            (_, Some(from)) => from,
-            (false, None) => return Ok(()),
+            (true, None) => Some(state.checked_at.unwrap_or(now - 60)),
+            (_, from) => from,
         };
-        state.flagged_since = flagged.then_some(from);
-        if !flagged {
-            let review = laravel::url::to(&format!("/timelapse?at={from}"));
-            tracing::warn!(from, to = now, %review, "Flagged canvas content stretch ended");
+        if let Some(from) = from {
+            if !flagged {
+                let review = laravel::url::to(&format!("/timelapse?at={from}"));
+                tracing::warn!(from, to = now, %review, "Flagged canvas content stretch ended");
+            }
+            if cut {
+                tracing::warn!(from, to = now, flagged, "Cut flagged canvas content from the timelapse");
+                timelapse.cut(from, now).await?;
+                let captures: BTreeSet<i64> = history
+                    .capture_times()
+                    .await
+                    .into_iter()
+                    .filter(|at| (from..=now).contains(at))
+                    .collect();
+                history.remove(&captures).await?;
+            }
         }
-        if !cut {
-            return Ok(());
-        }
-        tracing::warn!(from, to = now, flagged, "Cut flagged canvas content from the timelapse");
-        timelapse.cut(from, now).await?;
-        let captures: BTreeSet<i64> = history
-            .capture_times()
-            .await
-            .into_iter()
-            .filter(|at| (from..=now).contains(at))
-            .collect();
-        history.remove(&captures).await
+        // Updated only after a successful cut, so a failed cut is retried next minute.
+        *state = State {
+            checked_at: Some(now),
+            changed,
+            flagged_since: from.filter(|_| flagged),
+        };
+        Ok(())
     }
 }
 
@@ -114,9 +118,11 @@ async fn flagged_categories(key: &str, png: &[u8]) -> laravel::Result<Vec<&'stat
         ));
     }
     let body: Value = response.json()?;
-    let categories = &body["results"][0]["categories"];
+    let Some(categories) = body["results"][0]["categories"].as_object() else {
+        return Err(laravel::abort_with(502, "OpenAI moderation returned no categories"));
+    };
     Ok(BLOCKED
         .into_iter()
-        .filter(|category| categories[category] == true)
+        .filter(|category| categories.get(*category) == Some(&Value::Bool(true)))
         .collect())
 }
