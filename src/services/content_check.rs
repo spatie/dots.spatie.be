@@ -106,17 +106,12 @@ async fn flagged_categories(key: &str, png: &[u8]) -> laravel::Result<Vec<&'stat
     let response = client::post(MODERATIONS)
         .token(key)
         .timeout(30.seconds())
+        .ensure_successful()
         .json(json!({
             "model": "omni-moderation-latest",
             "input": [{"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{image}")}}],
         }))
         .await?;
-    if !response.successful() {
-        return Err(laravel::abort_with(
-            502,
-            format!("OpenAI moderation returned {}", response.status()),
-        ));
-    }
     let body: Value = response.json()?;
     let Some(categories) = body["results"][0]["categories"].as_object() else {
         return Err(laravel::abort_with(502, "OpenAI moderation returned no categories"));

@@ -150,11 +150,6 @@ impl CanvasTimelapse {
                 tracing::error!(started_at, "FFmpeg failed to re-encode a timelapse segment");
                 continue;
             };
-            if overlaps_cut(&self.state.lock().await.cuts, started_at, frames) {
-                temp.delete(&output).await?;
-                storage::delete(&path).await?;
-                continue;
-            }
             let (init, size) = inspect(&output).await?;
             temp.move_to_disk_as(&storage::default_disk()?, &output, &path).await?;
             let mut state = self.state.lock().await;
@@ -168,13 +163,12 @@ impl CanvasTimelapse {
     /// Removes `[from, to]` from the timelapse: deletes the saved segments that overlap it, and
     /// drops the segment being recorded and any later file that overlaps it.
     pub async fn cut(&self, from: i64, to: i64) -> laravel::Result<()> {
-        let mut state = self.state.lock().await;
-        state.cuts = stored_cuts().await?;
+        let mut cuts = stored_cuts().await?;
         // A stretch that is still flagged grows each minute, so its cut is replaced, not repeated.
-        state.cuts.retain(|cut| cut.0 != from);
-        state.cuts.push((from, to));
-        storage::put(CUTS, serde_json::to_vec(&state.cuts)?).await?;
-        state.write_index().await
+        cuts.retain(|cut| cut.0 != from);
+        cuts.push((from, to));
+        storage::put(CUTS, serde_json::to_vec(&cuts)?).await?;
+        self.state.lock().await.write_index().await
     }
 
     /// Saves the segment recorded so far, such as before the server stops.
@@ -294,9 +288,6 @@ impl State {
     }
 
     fn add(&mut self, segment: Segment) {
-        if overlaps_cut(&self.cuts, segment.0, segment.1) {
-            return;
-        }
         if let Err(at) = self.segments.binary_search_by_key(&segment.0, |segment| segment.0) {
             self.segments.insert(at, segment);
         }
@@ -309,21 +300,13 @@ impl State {
         for segment in stored_segments().await? {
             self.add(segment);
         }
-        let mut removed = Vec::new();
         let cuts = &self.cuts;
-        self.segments.retain(|&Segment(started_at, frames, ..)| {
-            let cut = overlaps_cut(cuts, started_at, frames);
-            if cut {
-                removed.push(started_at);
-            }
-            !cut
-        });
-        for started_at in removed {
-            match storage::delete(&storage_path(started_at)?).await {
-                Ok(()) => {}
-                Err(error) if error.is::<storage::NotFound>() => {}
-                Err(error) => return Err(error),
-            }
+        let removed: Vec<_> = self
+            .segments
+            .extract_if(.., |segment| overlaps_cut(cuts, segment.0, segment.1))
+            .collect();
+        for Segment(started_at, ..) in removed {
+            storage::delete(&storage_path(started_at)?).await?;
         }
         storage::put(INDEX, serde_json::to_vec(&self.segments)?).await?;
         self.index_dirty = false;
