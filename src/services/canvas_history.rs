@@ -24,7 +24,7 @@ struct State {
     captured_changed: Option<u64>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct Index {
     captures: Vec<i64>,
     captured_changed: Option<u64>,
@@ -32,12 +32,12 @@ struct Index {
 
 impl CanvasHistory {
     pub async fn load() -> laravel::Result<Self> {
-        let (captures, captured_changed) = match storage::json::<Index>(INDEX).await {
-            Ok(Index {
-                captures,
-                captured_changed,
-            }) => (captures, captured_changed),
-            Err(error) if error.is::<storage::NotFound>() => (Vec::new(), None),
+        let Index {
+            captures,
+            captured_changed,
+        } = match storage::json::<Index>(INDEX).await {
+            Ok(index) => index,
+            Err(error) if error.is::<storage::NotFound>() => Index::default(),
             Err(error) => return Err(error),
         };
 
@@ -144,7 +144,7 @@ impl CanvasHistory {
         json!({
             "captures": items,
             "total": captures.len(),
-        "per_page": PAGE_SIZE,
+            "per_page": PAGE_SIZE,
             "next_before": if start > 0 { items.last().copied() } else { None },
             "server_time": now,
             "capture_interval_seconds": CAPTURE_INTERVAL,
