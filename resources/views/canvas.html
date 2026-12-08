@@ -1156,7 +1156,7 @@
           </p>
           <p>
             A raw WebSocket sends you the current canvas when you join. Pixel changes are then
-            batched every 50 ms. Cursors and names travel over the same connection. No database or
+            batched every 25 ms, or less often when the board is crowded. Cursors and names travel over the same connection. No database or
             managed Reverb.
           </p>
           <p>
@@ -1179,6 +1179,26 @@
     <script type="module">
       import { BrushMotion } from "/brush-motion.mjs?v=f440598ecd4a";
       import { patternPoints, rainbowColor, smudge, smudgeDisc } from "/brush-patterns.mjs?v=6b8ff8157df2";
+      import {
+        ACK,
+        DEFAULT_COLOR,
+        HELLO,
+        NO_POSITION,
+        ROSTER,
+        SNAPSHOT_END,
+        SNAPSHOT_PART,
+        TICK,
+        UPLOAD_PIXELS,
+        cursorMessage,
+        inflate,
+        isDeflated,
+        pixelMessage,
+        profileMessage,
+        readAck,
+        readHello,
+        readRoster,
+        readTick,
+      } from "/canvas-wire.mjs?v=9dcc33c6da49";
 
       const $ = (id) => document.getElementById(id);
       $("about-open").onclick = () => $("about").showModal();
@@ -1247,10 +1267,16 @@
         viewportWidth = 0,
         viewportHeight = 0,
         pendingAcks = 0,
-        sentAt = 0;
+        sentAt = 0,
+        interval = 25,
+        uploadedAt = 0,
+        flushTimer = 0,
+        sentCursor = -1,
+        sentProfile = "",
+        changes = 0;
       let target = { x: Math.floor(size / 2), y: Math.floor(size / 2) },
-        visitors = [],
         presenceDirty = true;
+      const visitors = new Map();
       const outgoing = new Map(),
         pointers = new Map(),
         remotes = new Map();
@@ -1414,8 +1440,14 @@
       }
       function drawVisitors() {
         const active = new Set();
-        for (const visitor of visitors) {
-          if (visitor.id === self || visitor.x === null || visitor.y === null) continue;
+        const width = view.clientWidth,
+          height = view.clientHeight;
+        for (const visitor of visitors.values()) {
+          if (visitor.id === self || visitor.x === null) continue;
+          const left = offsetX + (visitor.x + 0.5) * scale,
+            top = offsetY + (visitor.y + 0.5) * scale;
+          // A crowd has thousands of cursors, so only those in view get an element.
+          if (left < 0 || top < 0 || left > width || top > height) continue;
           active.add(visitor.id);
           let element = remotes.get(visitor.id);
           if (!element) {
@@ -1425,9 +1457,9 @@
             $("cursors").append(element);
             remotes.set(visitor.id, element);
           }
-          element.style.transform = `translate(${offsetX + (visitor.x + 0.5) * scale}px,${offsetY + (visitor.y + 0.5) * scale}px)`;
+          element.style.transform = `translate(${left}px,${top}px)`;
           element.style.setProperty("--player-color", cssColor(visitor.color));
-          element.firstChild.textContent = visitor.name;
+          element.firstChild.textContent = visitor.name ?? `Player ${visitor.id}`;
         }
         for (const [id, element] of remotes)
           if (!active.has(id)) {
@@ -1440,7 +1472,7 @@
         const index = p.y * size + p.x;
         if (pixels[index] === color) return;
         setPixel(index, color);
-        if (!outgoing.size) requestAnimationFrame(flush);
+        if (!outgoing.size) requestAnimationFrame(() => flush());
         outgoing.set(index, color);
       }
       function stamp(p, plot = paint, width = strokeWidth) {
@@ -1457,7 +1489,7 @@
         if (!ready || !valid(point)) return;
         const copies = tool === "radial" ? 8 : tool === "mirror" ? 2 : 1;
         const budget = strokeWidth * strokeWidth * copies;
-        if (outgoing.size + budget > 8192) flush();
+        if (outgoing.size + budget > 8192) flush(true);
         if (outgoing.size + budget > 8192) {
           feedback("Connection is slow. Wait for your stroke to finish sending.");
           return;
@@ -1474,7 +1506,7 @@
       }
       function smear(point) {
         if (!ready || !valid(point)) return;
-        if (outgoing.size + stroke.disc.length > 8192) flush();
+        if (outgoing.size + stroke.disc.length > 8192) flush(true);
         if (outgoing.size + stroke.disc.length > 8192) {
           feedback("Connection is slow. Wait for your stroke to finish sending.");
           return;
@@ -1504,40 +1536,42 @@
           }
         }
       }
-      function flush() {
+      // `now` sends even when the server's broadcast interval has not passed since the last upload.
+      function flush(now = false) {
         if (!ready || socket.readyState !== WebSocket.OPEN) return;
         if (socket.bufferedAmount > 65536) {
           if (outgoing.size) feedback("Connection is slow. Finishing your stroke…");
           return;
         }
+        // The server broadcasts once per interval, so sending more often only adds traffic.
+        const wait = uploadedAt + interval - 4 - performance.now();
+        if (!now && wait > 0) {
+          flushTimer ||= setTimeout(() => {
+            flushTimer = 0;
+            flush();
+          }, wait);
+          return;
+        }
+        if (outgoing.size || presenceDirty) uploadedAt = performance.now();
         if (outgoing.size) {
-          const entries = [...outgoing];
+          const entries = [...outgoing].sort((a, b) => a[0] - b[0]);
           outgoing.clear();
-          for (let start = 0; start < entries.length; start += 1024) {
-            const batch = entries.slice(start, start + 1024),
-              bytes = new Uint8Array(batch.length * 6);
-            batch.forEach(([index, color], i) =>
-              bytes.set(
-                [index & 255, (index >> 8) & 255, (index >> 16) & 255, color >> 16, (color >> 8) & 255, color & 255],
-                i * 6,
-              ),
-            );
-            socket.send(bytes);
+          for (let start = 0; start < entries.length; start += UPLOAD_PIXELS) {
+            socket.send(pixelMessage(entries.slice(start, start + UPLOAD_PIXELS)));
             if (!pendingAcks) sentAt = performance.now();
             pendingAcks++;
           }
           status();
         }
         if (presenceDirty) {
-          const p = hover ? pixel(hover) : null;
-          socket.send(
-            JSON.stringify({
-              name: playerName || `Player ${self}`,
-              x: valid(p) ? p.x : null,
-              y: valid(p) ? p.y : null,
-              color: selected,
-            }),
-          );
+          const p = hover ? pixel(hover) : null,
+            packed = valid(p) ? p.x | (p.y << 10) : NO_POSITION,
+            profile = `${selected}:${playerName}`;
+          if (packed !== sentCursor) socket.send(cursorMessage((sentCursor = packed)));
+          if (profile !== sentProfile) {
+            socket.send(profileMessage(playerName, selected));
+            sentProfile = profile;
+          }
           presenceDirty = false;
         }
         if (pendingAcks && performance.now() - sentAt > 8000) {
@@ -1581,7 +1615,7 @@
       function connect() {
         if (!active) return;
         socket = new WebSocket(
-          `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/rgb-runs`,
+          `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/v4`,
         );
         socket.binaryType = "arraybuffer";
         // Snapshots inflate asynchronously, so later messages wait for them to keep their order.
@@ -1591,13 +1625,44 @@
             .then(() => target.readyState === WebSocket.OPEN && receive(new Uint8Array(data)))
             .catch(() => target.close());
         };
-        async function inflate(bytes) {
-          const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"));
-          return new Uint8Array(await new Response(stream).arrayBuffer());
-        }
+        let snapshot = [];
+        const online = () =>
+          ($("online").textContent = `${visitors.size} ${visitors.size === 1 ? "player" : "players"} online`);
+        let moved = false;
+        const visit = (id, profile) => {
+          moved = true;
+          if (profile) visitors.set(id, { id, ...profile });
+          else visitors.delete(id);
+        };
+        const tick = {
+          roster: visit,
+          cursor(id, x, y) {
+            const visitor = visitors.get(id);
+            if (visitor) Object.assign(visitor, { x, y });
+            moved = true;
+          },
+          // A pixel that waits to be sent is newer than the broadcast.
+          pixel(index, color) {
+            if (!outgoing.has(index)) setPixel(index, color);
+          },
+          pixels: pixels.length,
+        };
         async function receive(bytes) {
-          if (bytes[0] === 0) {
-            const rgb = await inflate(bytes.subarray(1));
+          const kind = bytes[0];
+          if (kind === TICK) {
+            const body = isDeflated(bytes) ? await inflate([bytes.subarray(2)], "deflate-raw") : bytes.subarray(2);
+            const players = visitors.size;
+            const read = readTick(bytes[1], body, tick);
+            if (read.interval !== null) interval = read.interval;
+            if (read.changed) $("changed").textContent = (changes += read.changed).toLocaleString();
+            if (visitors.size !== players) online();
+            if (moved) drawVisitors();
+            moved = false;
+          } else if (kind === SNAPSHOT_PART) {
+            snapshot.push(bytes.subarray(1));
+          } else if (kind === SNAPSHOT_END) {
+            const rgb = await inflate([...snapshot, bytes.subarray(1)], "deflate");
+            snapshot = [];
             if (rgb.length !== size * size * 3) throw new Error("Invalid snapshot");
             for (let index = 0, i = 0; index < pixels.length; index++, i += 3)
               pixels[index] = (rgb[i] << 16) | (rgb[i + 1] << 8) | rgb[i + 2];
@@ -1612,54 +1677,26 @@
               initialized = true;
             } else feedback("");
             status();
-          } else if (bytes[0] === 1) {
-            const runs = await inflate(bytes.subarray(1));
-            let i = 0;
-            const varint = () => {
-              let value = 0;
-              for (let shift = 0; ; shift += 7) {
-                if (i >= runs.length || shift > 21) throw new Error("Invalid batch");
-                const byte = runs[i++];
-                value += (byte & 127) * 2 ** shift;
-                if (byte < 128) return value;
-              }
-            };
-            for (let index = 0; i < runs.length; ) {
-              index += varint();
-              const end = index + varint();
-              if (end > pixels.length || i + (end - index) * 3 > runs.length) throw new Error("Invalid batch");
-              for (; index < end; index++, i += 3) {
-                if (!outgoing.has(index)) setPixel(index, (runs[i] << 16) | (runs[i + 1] << 8) | runs[i + 2]);
-              }
-            }
-          } else if (bytes[0] === 2) {
-            pendingAcks = Math.max(0, pendingAcks - 1);
+          } else if (kind === HELLO) {
+            // Starts every sync, also after this tab fell behind, so nothing from before it is kept.
+            const hello = readHello(bytes);
+            self = hello.id;
+            interval = hello.interval;
+            $("changed").textContent = (changes = hello.changed).toLocaleString();
+            visitors.clear();
+            snapshot = [];
+            sentCursor = -1;
+            sentProfile = `${DEFAULT_COLOR}:`;
+            presenceDirty = true;
+            if (!$("name").value) $("name").placeholder = `Player ${self}`;
+          } else if (kind === ROSTER) {
+            readRoster(bytes.subarray(1), visit);
+            online();
+            drawVisitors();
+          } else if (kind === ACK) {
+            pendingAcks = Math.max(0, pendingAcks - readAck(bytes));
             sentAt = performance.now();
             status();
-          } else if (bytes[0] === 3) {
-            const presence = JSON.parse(new TextDecoder().decode(bytes.subarray(1)));
-            visitors = presence.visitors;
-            $("online").textContent =
-              `${visitors.length} ${visitors.length === 1 ? "player" : "players"} online`;
-            $("changed").textContent = presence.changed.toLocaleString();
-            drawVisitors();
-          } else if (bytes[0] === 5) {
-            const data = new DataView(bytes.buffer);
-            $("changed").textContent = Number(data.getBigUint64(1, true)).toLocaleString();
-            for (let i = 9; i + 7 < bytes.length; i += 8) {
-              const visitor = visitors.find(({ id }) => id === data.getUint32(i, true));
-              if (!visitor) continue;
-              const x = data.getUint16(i + 4, true),
-                y = data.getUint16(i + 6, true);
-              visitor.x = x === 65535 ? null : x;
-              visitor.y = y === 65535 ? null : y;
-            }
-            drawVisitors();
-          } else if (bytes[0] === 4) {
-            self = new DataView(bytes.buffer).getUint32(1, true);
-            if (!$("name").value) $("name").placeholder = `Player ${self}`;
-            presenceDirty = true;
-            drawVisitors();
           }
         }
         socket.onclose = () => {
@@ -1669,7 +1706,7 @@
           outgoing.clear();
           stroke = null;
           preview.clearRect(0, 0, size, size);
-          visitors = [];
+          visitors.clear();
           drawVisitors();
           if (!active) return;
           $("online").textContent = "Reconnecting…";
@@ -1789,7 +1826,7 @@
         if (!pointers.size) pinch = null;
         preview.clearRect(0, 0, size, size);
         view.dataset.dragging = "false";
-        flush();
+        flush(true);
         cursor();
       };
       view.onpointercancel = (event) => {
@@ -1839,7 +1876,7 @@
             patternStamp(target);
             feedback(`Painted ${target.x}, ${target.y}.`);
           }
-          flush();
+          flush(true);
         }
       };
       function holdSpace(held) {

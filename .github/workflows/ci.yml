@@ -22,8 +22,8 @@ jobs:
         steps:
             - uses: actions/checkout@v7
 
-            - name: Test brushes
-              run: node --test tests/brush-*.test.mjs
+            - name: Test JavaScript
+              run: node --test tests/*.test.mjs
 
             - uses: dtolnay/rust-toolchain@stable
               with:

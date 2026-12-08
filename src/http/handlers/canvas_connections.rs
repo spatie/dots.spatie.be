@@ -3,7 +3,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use laravel::prelude::*;
 
-use crate::http::canvas_socket;
+use crate::http::{canvas_socket, legacy_canvas_socket};
 use crate::services::{canvas::Canvas, moderation::Moderation};
 
 pub async fn show(
@@ -16,7 +16,7 @@ pub async fn show(
     connect(upgrade, headers, canvas, moderation, request, false).await
 }
 
-// Serves six-byte batches to tabs loaded before `/ws/rgb-runs`. Remove once they have reloaded.
+// Serves `/ws/rgb-runs` to tabs loaded before `/ws/v4`. Remove once they have reloaded.
 pub async fn show_legacy(
     upgrade: WebSocketUpgrade,
     headers: HeaderMap,
@@ -45,14 +45,22 @@ async fn connect(
         return StatusCode::FORBIDDEN.into_response();
     }
     let ip = request.ip();
-    if moderation.banned(ip).await {
+    if moderation.banned(ip) {
         return StatusCode::FORBIDDEN.into_response();
     }
 
+    // The defaults reserve 128 KiB per connection for each buffer. An upload of 1024 pixels is at most 8195 bytes,
+    // and the small write buffer only joins an ack and a broadcast into one write.
     upgrade
-        .max_message_size(6144)
-        .max_frame_size(6144)
+        .max_message_size(12 * 1024)
+        .max_frame_size(12 * 1024)
+        .read_buffer_size(4 * 1024)
+        .write_buffer_size(1024)
         .on_upgrade(move |socket| async move {
-            canvas_socket::serve(socket, &canvas, &moderation, ip, legacy).await;
+            if legacy {
+                legacy_canvas_socket::serve(socket, &canvas, &moderation, ip).await;
+            } else {
+                canvas_socket::serve(socket, &canvas, &moderation, ip).await;
+            }
         })
 }

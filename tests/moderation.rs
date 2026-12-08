@@ -1,6 +1,7 @@
 use std::net::SocketAddr;
 
-use app::services::{canvas::Canvas, canvas_history::CanvasHistory, moderation::Moderation};
+use app::services::{canvas::Canvas, canvas_history::CanvasHistory, moderation::Moderation, wire};
+use app::testing::upload;
 use futures_util::{SinkExt, StreamExt};
 use laravel::{
     storage,
@@ -39,11 +40,11 @@ async fn private_sender_images_survive_other_players_evicting_recent_batches(app
     let history = app.resolve::<CanvasHistory>().await;
     let moderation = app.resolve::<Moderation>().await;
     moderation
-        .record(1, "192.0.2.1".parse()?, "First".into(), &[3, 2, 0, 18, 171, 239], true)
+        .record(1, "192.0.2.1".parse()?, "First", &[3, 2, 0, 18, 171, 239], true)
         .await;
     for _ in 0..129 {
         moderation
-            .record(2, "192.0.2.2".parse()?, "Busy".into(), &[7, 0, 0, 22, 33, 44], true)
+            .record(2, "192.0.2.2".parse()?, "Busy", &[7, 0, 0, 22, 33, 44], true)
             .await;
     }
     moderation.refresh(&canvas, &history).await?;
@@ -119,7 +120,7 @@ async fn a_clear_broadcasts_and_persists_white_without_replaying_after_restart(
     let history = app.resolve::<CanvasHistory>().await;
     let moderation = app.resolve::<Moderation>().await;
     canvas.place(&[7, 0, 0, 18, 171, 239]).await?;
-    let (.., mut updates) = canvas.subscribe().await;
+    let (.., mut updates) = canvas.subscribe_legacy().await;
     app.command("canvas:moderate clear").await.assert_successful();
     moderation.refresh(&canvas, &history).await?;
     let clear = updates.recv().await?;
@@ -149,7 +150,7 @@ async fn submissions_have_private_server_ip_evidence_and_bans_cover_existing_con
             async move { axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).await },
         );
     let make_request = || {
-        let mut request = format!("ws://{address}/ws/rgb-runs").into_client_request().unwrap();
+        let mut request = format!("ws://{address}/ws/v4").into_client_request().unwrap();
         request
             .headers_mut()
             .insert("Origin", format!("http://{address}").parse().unwrap());
@@ -159,14 +160,14 @@ async fn submissions_have_private_server_ip_evidence_and_bans_cover_existing_con
         request
     };
     let (mut socket, _) = tokio_tungstenite::connect_async(make_request()).await?;
-    socket.send(Message::Binary(vec![7, 0, 0, 18, 171, 239].into())).await?;
+    socket
+        .send(Message::Binary(upload(&[(7, [18, 171, 239])]).into()))
+        .await?;
     tokio::time::timeout(std::time::Duration::from_secs(2), async {
         while let Some(message) = socket.next().await {
             if let Message::Binary(bytes) = message? {
-                if bytes[0] == 3 {
-                    assert!(!String::from_utf8_lossy(&bytes).contains("127.0.0.1"));
-                }
-                if bytes[0] == 2 {
+                assert!(!String::from_utf8_lossy(&bytes).contains("127.0.0.1"));
+                if bytes[0] == wire::ACK {
                     break;
                 }
             }
@@ -182,7 +183,7 @@ async fn submissions_have_private_server_ip_evidence_and_bans_cover_existing_con
     moderation.refresh(&canvas, &history).await?;
     let handshake = tokio_tungstenite::connect_async(make_request()).await.unwrap_err();
     assert!(matches!(handshake, tokio_tungstenite::tungstenite::Error::Http(response) if response.status() == 403));
-    socket.send(Message::Binary(vec![7, 0, 0, 1, 2, 3].into())).await?;
+    socket.send(Message::Binary(upload(&[(7, [1, 2, 3])]).into())).await?;
     tokio::time::timeout(std::time::Duration::from_secs(2), async {
         while let Some(message) = socket.next().await {
             if matches!(message?, Message::Close(_)) {
@@ -197,7 +198,7 @@ async fn submissions_have_private_server_ip_evidence_and_bans_cover_existing_con
     app.command("canvas:moderate pause").await.assert_successful();
     moderation.refresh(&canvas, &history).await?;
     let (mut paused, _) = tokio_tungstenite::connect_async(make_request()).await?;
-    paused.send(Message::Binary(vec![8, 0, 0, 9, 8, 7].into())).await?;
+    paused.send(Message::Binary(upload(&[(8, [9, 8, 7])]).into())).await?;
     tokio::time::timeout(std::time::Duration::from_secs(2), async {
         while let Some(message) = paused.next().await {
             if matches!(message?, Message::Close(_)) {
@@ -208,7 +209,7 @@ async fn submissions_have_private_server_ip_evidence_and_bans_cover_existing_con
     })
     .await??;
     assert_eq!(&canvas.pixels().await[24..27], &[255, 255, 255]);
-    assert!(Moderation::load().await?.paused().await);
+    assert!(Moderation::load().await?.paused());
     server.abort();
     Ok(())
 }

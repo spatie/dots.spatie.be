@@ -2,6 +2,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     fmt::Write,
     net::IpAddr,
+    sync::{PoisonError, RwLock},
 };
 
 use laravel::{
@@ -30,7 +31,8 @@ pub struct Settings {
 }
 
 pub struct Moderation {
-    settings: Mutex<Settings>,
+    // Every pixel message reads the settings, so readers must not queue behind each other.
+    settings: RwLock<Settings>,
     activity: Mutex<Activity>,
     evidence: Mutex<SubmissionEvidence>,
     cleared: Mutex<u64>,
@@ -74,24 +76,34 @@ impl Moderation {
             Err(error) => return Err(error),
         };
         Ok(Self {
-            settings: Mutex::new(Settings::load().await?),
+            settings: RwLock::new(Settings::load().await?),
             activity: Mutex::new(Activity::default()),
             evidence: Mutex::new(SubmissionEvidence::default()),
             cleared: Mutex::new(cleared),
         })
     }
 
-    pub async fn banned(&self, ip: IpAddr) -> bool {
-        self.settings.lock().await.banned_ips.contains(&ip)
+    pub fn banned(&self, ip: IpAddr) -> bool {
+        self.settings().banned_ips.contains(&ip)
     }
 
-    pub async fn paused(&self) -> bool {
-        self.settings.lock().await.paused
+    pub fn paused(&self) -> bool {
+        self.settings().paused
     }
 
-    pub async fn record(&self, visitor: u32, ip: IpAddr, name: String, data: &[u8], accepted: bool) {
+    /// Whether pixels from this IP are refused, because it is banned or drawing is paused.
+    pub fn blocks(&self, ip: IpAddr) -> bool {
+        let settings = self.settings();
+        settings.paused || settings.banned_ips.contains(&ip)
+    }
+
+    fn settings(&self) -> std::sync::RwLockReadGuard<'_, Settings> {
+        self.settings.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub async fn record(&self, visitor: u32, ip: IpAddr, name: &str, data: &[u8], accepted: bool) {
         let at = laravel::time::Timestamp::now().as_second();
-        if accepted && let Err(error) = self.evidence.lock().await.record(ip, &name, at, data) {
+        if accepted && let Err(error) = self.evidence.lock().await.record(ip, name, at, data) {
             tracing::error!(%error, "Could not retain submission evidence");
         }
         let mut activity = self.activity.lock().await;
@@ -101,7 +113,7 @@ impl Moderation {
             sequence: activity.sequence,
             visitor,
             ip,
-            name,
+            name: name.to_owned(),
             accepted,
             data: data.to_vec(),
         };
@@ -114,7 +126,7 @@ impl Moderation {
 
     pub async fn refresh(&self, canvas: &Canvas, history: &CanvasHistory) -> laravel::Result<()> {
         let settings = Settings::load().await?;
-        *self.settings.lock().await = settings.clone();
+        *self.settings.write().unwrap_or_else(PoisonError::into_inner) = settings.clone();
         let mut cleared = self.cleared.lock().await;
         if settings.clear_generation > *cleared {
             canvas.clear().await?;
