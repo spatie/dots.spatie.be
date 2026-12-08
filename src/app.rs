@@ -51,7 +51,7 @@ pub fn configure() -> ApplicationBuilder {
                 .immediately()
                 .run_on_shutdown();
             ticks
-                .every(50.milliseconds(), async |canvas: Inject<Canvas>| {
+                .every(25.milliseconds(), async |canvas: Inject<Canvas>| {
                     canvas.flush().await;
                 })
                 .when(|host| host.is_server());
