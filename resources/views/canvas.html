@@ -1440,6 +1440,7 @@
         const index = p.y * size + p.x;
         if (pixels[index] === color) return;
         setPixel(index, color);
+        if (!outgoing.size) requestAnimationFrame(flush);
         outgoing.set(index, color);
       }
       function stamp(p, plot = paint, width = strokeWidth) {
