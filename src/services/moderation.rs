@@ -109,7 +109,7 @@ impl Moderation {
             activity.events.pop_front();
         }
         activity.events.push_back(event);
-        tracing::info!(visitor, %ip, pixels = data.len() / 6, accepted, "Canvas pixel submission");
+        tracing::debug!(visitor, %ip, pixels = data.len() / 6, accepted, "Canvas pixel submission");
     }
 
     pub async fn refresh(&self, canvas: &Canvas, history: &CanvasHistory) -> laravel::Result<()> {
