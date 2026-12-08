@@ -4,36 +4,70 @@ use axum::response::{IntoResponse, Response};
 use laravel::prelude::*;
 
 use crate::http::canvas_socket;
-use crate::services::{canvas::Canvas, moderation::Moderation};
+use crate::services::{
+    canvas::{Canvas, Protocol},
+    moderation::Moderation,
+};
 
-pub async fn show(
+#[laravel::query]
+pub struct Visitor {
+    #[default]
+    name: String,
+    #[default = 0xe50000]
+    color: u32,
+}
+
+pub async fn show_roster(
     upgrade: WebSocketUpgrade,
+    Query(visitor): Query<Visitor>,
     headers: HeaderMap,
     canvas: Inject<Canvas>,
     moderation: Inject<Moderation>,
     request: laravel::http::Request,
 ) -> Response {
-    connect(upgrade, headers, canvas, moderation, request, false).await
+    connect(upgrade, visitor, headers, canvas, moderation, request, Protocol::Roster).await
+}
+
+// Serves full rosters to tabs loaded before `/ws/rgb-roster`. Remove once they have reloaded.
+pub async fn show_runs(
+    upgrade: WebSocketUpgrade,
+    Query(visitor): Query<Visitor>,
+    headers: HeaderMap,
+    canvas: Inject<Canvas>,
+    moderation: Inject<Moderation>,
+    request: laravel::http::Request,
+) -> Response {
+    connect(upgrade, visitor, headers, canvas, moderation, request, Protocol::Runs).await
 }
 
 // Serves six-byte batches to tabs loaded before `/ws/rgb-runs`. Remove once they have reloaded.
-pub async fn show_legacy(
+pub async fn show_deflate(
     upgrade: WebSocketUpgrade,
+    Query(visitor): Query<Visitor>,
     headers: HeaderMap,
     canvas: Inject<Canvas>,
     moderation: Inject<Moderation>,
     request: laravel::http::Request,
 ) -> Response {
-    connect(upgrade, headers, canvas, moderation, request, true).await
+    connect(
+        upgrade,
+        visitor,
+        headers,
+        canvas,
+        moderation,
+        request,
+        Protocol::Deflate,
+    )
+    .await
 }
-
 async fn connect(
     upgrade: WebSocketUpgrade,
+    visitor: Visitor,
     headers: HeaderMap,
     canvas: Inject<Canvas>,
     moderation: Inject<Moderation>,
     request: laravel::http::Request,
-    legacy: bool,
+    protocol: Protocol,
 ) -> Response {
     let origin_host = headers
         .get(header::ORIGIN)
@@ -53,6 +87,6 @@ async fn connect(
         .max_message_size(6144)
         .max_frame_size(6144)
         .on_upgrade(move |socket| async move {
-            canvas_socket::serve(socket, &canvas, &moderation, ip, legacy).await;
+            canvas_socket::serve(socket, &canvas, &moderation, ip, &visitor.name, visitor.color, protocol).await;
         })
 }

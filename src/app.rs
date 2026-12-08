@@ -56,6 +56,11 @@ pub fn configure() -> ApplicationBuilder {
                 })
                 .when(|host| host.is_server());
             ticks
+                .every(100.milliseconds(), async |canvas: Inject<Canvas>| {
+                    canvas.flush_cursors().await;
+                })
+                .when(|host| host.is_server());
+            ticks
                 .every(5.seconds(), async |canvas: Inject<Canvas>| canvas.snapshot().await)
                 .when(|host| host.is_server())
                 .run_on_shutdown();

@@ -8,14 +8,22 @@ use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
 use tokio::sync::broadcast;
 
 use crate::services::{
-    canvas::{Canvas, SIZE},
+    canvas::{Canvas, Protocol, SIZE},
     moderation::Moderation,
 };
 
-pub async fn serve(socket: WebSocket, canvas: &Canvas, moderation: &Moderation, ip: IpAddr, legacy: bool) {
-    let visitor = canvas.join().await;
+pub async fn serve(
+    socket: WebSocket,
+    canvas: &Canvas,
+    moderation: &Moderation,
+    ip: IpAddr,
+    name: &str,
+    color: u32,
+    protocol: Protocol,
+) {
+    let visitor = canvas.join(name, color).await;
     tracing::info!(visitor, %ip, "Canvas connection joined");
-    if let Err(error) = run(socket, canvas, visitor, moderation, ip, legacy).await {
+    if let Err(error) = run(socket, canvas, visitor, moderation, ip, protocol).await {
         tracing::debug!(visitor, %error, "Canvas connection ended");
     }
     canvas.leave(visitor).await;
@@ -27,16 +35,9 @@ async fn run(
     visitor: u32,
     moderation: &Moderation,
     ip: IpAddr,
-    legacy: bool,
+    protocol: Protocol,
 ) -> Result<(), Error> {
-    let subscribe = async || {
-        if legacy {
-            canvas.subscribe_legacy().await
-        } else {
-            canvas.subscribe().await
-        }
-    };
-    let (snapshot, presence, mut changes) = subscribe().await;
+    let (snapshot, presence, mut changes) = canvas.subscribe(protocol).await;
     send(&mut socket, Message::Binary(snapshot)).await?;
 
     let mut identity = vec![4];
@@ -45,9 +46,9 @@ async fn run(
     send(&mut socket, Message::Binary(presence)).await?;
 
     let mut heartbeat = tokio::time::interval(Duration::from_secs(5));
-    let mut presence_updates = tokio::time::interval(Duration::from_millis(50));
-    presence_updates.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    // Presence is applied at most every 50 ms, with a timer armed only while an update waits, so idle tabs cost no wakeups.
     let mut pending_presence: Option<Utf8Bytes> = None;
+    let mut next_presence = tokio::time::Instant::now();
     let mut last_pong = Instant::now();
     loop {
         tokio::select! {
@@ -55,7 +56,8 @@ async fn run(
                 if last_pong.elapsed() > Duration::from_secs(20) || moderation.banned(ip).await { break; }
                 send(&mut socket, Message::Ping(Vec::new().into())).await?;
             }
-            _ = presence_updates.tick() => {
+            _ = tokio::time::sleep_until(next_presence), if pending_presence.is_some() => {
+                next_presence = tokio::time::Instant::now() + Duration::from_millis(50);
                 if let Some(message) = pending_presence.take()
                     && !update_presence(canvas, visitor, &message).await { break; }
             }
@@ -63,7 +65,7 @@ async fn run(
                 let data = match change {
                     Ok(data) => data,
                     Err(broadcast::error::RecvError::Lagged(_)) => {
-                        let (snapshot, presence, receiver) = subscribe().await;
+                        let (snapshot, presence, receiver) = canvas.subscribe(protocol).await;
                         changes = receiver;
                         send(&mut socket, Message::Binary(presence)).await?;
                         snapshot
