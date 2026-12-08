@@ -39,8 +39,14 @@ jobs:
             - name: Lint
               run: cargo clippy --all-targets -- -D warnings
 
+            # A static build from GitHub Releases downloads in seconds; Ubuntu's mirrors often took minutes.
             - name: Install FFmpeg
-              run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+              run: |
+                  mkdir -p "$RUNNER_TEMP/ffmpeg"
+                  curl -sSfL --retry 3 https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-linux64-gpl-8.1.tar.xz \
+                      | tar -xJ --strip-components=1 -C "$RUNNER_TEMP/ffmpeg"
+                  echo "$RUNNER_TEMP/ffmpeg/bin" >> "$GITHUB_PATH"
+                  "$RUNNER_TEMP/ffmpeg/bin/ffmpeg" -version | head -1
 
             - name: Test
               run: cargo test
