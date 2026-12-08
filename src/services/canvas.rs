@@ -13,6 +13,7 @@ pub const PALETTE: [&str; 16] = [
     "#02be01", "#00d3dd", "#0083c7", "#0000ea", "#cf6ee4", "#820080",
 ];
 const SNAPSHOT: &str = "canvas-v3.bin";
+const MAX_CURSORS: usize = 64;
 
 pub struct Canvas {
     state: Mutex<State>,
@@ -27,8 +28,11 @@ struct State {
     pending: BTreeMap<usize, [u8; 3]>,
     visitors: BTreeMap<u32, Visitor>,
     next_visitor: u32,
-    roster_dirty: bool,
-    moved: BTreeSet<u32>,
+    joined_or_renamed: BTreeSet<u32>,
+    left: BTreeSet<u32>,
+    // Each moved visitor's move sequence number, so the most recent moves are sent first.
+    moved: BTreeMap<u32, u64>,
+    moves: u64,
     changed: u64,
     announced_changed: u64,
     saved_changed: Option<u64>,
@@ -40,11 +44,15 @@ struct Visitor {
     color: u32,
 }
 
+impl Visitor {
+    fn json(&self, id: u32) -> serde_json::Value {
+        json!({"id": id, "name": self.name, "x": self.position.map(|p| p.0), "y": self.position.map(|p| p.1), "color": self.color})
+    }
+}
+
 impl State {
     fn presence(&self) -> Bytes {
-        let visitors: Vec<_> = self.visitors.iter().map(|(id, visitor)| {
-            json!({"id": id, "name": visitor.name, "x": visitor.position.map(|p| p.0), "y": visitor.position.map(|p| p.1), "color": visitor.color})
-        }).collect();
+        let visitors: Vec<_> = self.visitors.iter().map(|(&id, visitor)| visitor.json(id)).collect();
         let mut bytes = vec![3];
         bytes.extend_from_slice(
             json!({"visitors": visitors, "changed": self.changed})
@@ -54,16 +62,37 @@ impl State {
         bytes.into()
     }
 
-    fn cursors(&self) -> Bytes {
-        let mut bytes = Vec::with_capacity(9 + self.moved.len() * 8);
+    // Sends only who joined, changed name or color, or left, so a join costs every client one entry instead of the whole roster.
+    fn take_roster_changes(&mut self) -> Bytes {
+        let visitors: Vec<_> = std::mem::take(&mut self.joined_or_renamed)
+            .into_iter()
+            .filter_map(|id| Some(self.visitors.get(&id)?.json(id)))
+            .collect();
+        let left: Vec<_> = std::mem::take(&mut self.left).into_iter().collect();
+        let mut bytes = vec![6];
+        bytes.extend_from_slice(json!({"visitors": visitors, "left": left}).to_string().as_bytes());
+        bytes.into()
+    }
+
+    // Sends at most MAX_CURSORS of the most recently moved cursors; the rest wait for a later update.
+    fn take_cursors(&mut self) -> Bytes {
+        let mut moved: Vec<_> = self.moved.iter().map(|(&id, &at)| (at, id)).collect();
+        moved.sort_unstable_by(|a, b| b.cmp(a));
+        moved.truncate(MAX_CURSORS);
+        let mut bytes = Vec::with_capacity(9 + moved.len() * 8);
         bytes.push(5);
         bytes.extend_from_slice(&self.changed.to_le_bytes());
-        for (id, visitor) in self.moved.iter().filter_map(|id| Some((id, self.visitors.get(id)?))) {
+        for (_, id) in moved {
+            self.moved.remove(&id);
+            let Some(visitor) = self.visitors.get(&id) else {
+                continue;
+            };
             let (x, y) = visitor.position.unwrap_or((u16::MAX, u16::MAX));
             bytes.extend_from_slice(&id.to_le_bytes());
             bytes.extend_from_slice(&x.to_le_bytes());
             bytes.extend_from_slice(&y.to_le_bytes());
         }
+        self.announced_changed = self.changed;
         bytes.into()
     }
 }
@@ -97,14 +126,17 @@ impl Canvas {
                 pending: BTreeMap::new(),
                 visitors: BTreeMap::new(),
                 next_visitor: 0,
-                roster_dirty: false,
-                moved: BTreeSet::new(),
+                joined_or_renamed: BTreeSet::new(),
+                left: BTreeSet::new(),
+                moved: BTreeMap::new(),
+                moves: 0,
                 changed,
                 announced_changed: changed,
                 saved_changed,
             }),
-            changes: broadcast::channel(64).0,
-            legacy_changes: broadcast::channel(64).0,
+            // About five seconds of updates, so a briefly slow client catches up instead of needing a full snapshot.
+            changes: broadcast::channel(256).0,
+            legacy_changes: broadcast::channel(256).0,
             snapshot: Mutex::new(None),
         })
     }
@@ -208,19 +240,20 @@ impl Canvas {
         Ok(())
     }
 
-    pub async fn join(&self) -> u32 {
+    // Takes the tab's saved name and color up front, so joining announces the visitor once instead of twice.
+    pub async fn join(&self, name: &str, color: u32) -> u32 {
         let mut state = self.state.lock().await;
         state.next_visitor += 1;
         let id = state.next_visitor;
         state.visitors.insert(
             id,
             Visitor {
-                name: format!("Player {id}"),
+                name: visitor_name(id, name),
                 position: None,
-                color: 0xe50000,
+                color: color.min(0xffffff),
             },
         );
-        state.roster_dirty = true;
+        state.joined_or_renamed.insert(id);
         id
     }
 
@@ -228,7 +261,8 @@ impl Canvas {
         let mut state = self.state.lock().await;
         state.visitors.remove(&id);
         state.moved.remove(&id);
-        state.roster_dirty = true;
+        state.joined_or_renamed.remove(&id);
+        state.left.insert(id);
     }
 
     pub async fn update_visitor(&self, id: u32, name: &str, position: Option<(u16, u16)>, color: u32) -> bool {
@@ -239,16 +273,18 @@ impl Canvas {
         let Some(visitor) = state.visitors.get_mut(&id) else {
             return false;
         };
-        let name: String = name.trim().chars().filter(|c| !c.is_control()).take(24).collect();
-        let name = if name.is_empty() { format!("Player {id}") } else { name };
+        let name = visitor_name(id, name);
         if name != visitor.name || color != visitor.color {
             visitor.name = name;
             visitor.color = color;
             visitor.position = position;
-            state.roster_dirty = true;
+            state.moved.remove(&id);
+            state.joined_or_renamed.insert(id);
         } else if position != visitor.position {
             visitor.position = position;
-            state.moved.insert(id);
+            state.moves += 1;
+            let at = state.moves;
+            state.moved.insert(id, at);
         }
         true
     }
@@ -257,16 +293,20 @@ impl Canvas {
         self.state.lock().await.presence()
     }
 
+    pub async fn flush_cursors(&self) {
+        let mut state = self.state.lock().await;
+        if !state.moved.is_empty() || state.changed != state.announced_changed {
+            let cursors = state.take_cursors();
+            self.broadcast(cursors);
+        }
+    }
+
     pub async fn flush(&self) {
         let mut state = self.state.lock().await;
-        if state.roster_dirty {
-            self.broadcast(state.presence());
-        } else if !state.moved.is_empty() || state.changed != state.announced_changed {
-            self.broadcast(state.cursors());
+        if !state.joined_or_renamed.is_empty() || !state.left.is_empty() {
+            let changes = state.take_roster_changes();
+            self.broadcast(changes);
         }
-        state.roster_dirty = false;
-        state.moved.clear();
-        state.announced_changed = state.changed;
         if state.pending.is_empty() {
             return;
         }
@@ -299,6 +339,11 @@ impl Canvas {
         tracing::info!(changed, "Saved canvas snapshot");
         Ok(())
     }
+}
+
+fn visitor_name(id: u32, name: &str) -> String {
+    let name: String = name.trim().chars().filter(|c| !c.is_control()).take(24).collect();
+    if name.is_empty() { format!("Player {id}") } else { name }
 }
 
 fn snapshot_message(pixels: &[u8]) -> Bytes {

@@ -1,4 +1,4 @@
-use axum::extract::ws::WebSocketUpgrade;
+use axum::extract::{Query, ws::WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use laravel::prelude::*;
@@ -6,14 +6,27 @@ use laravel::prelude::*;
 use crate::http::canvas_socket;
 use crate::services::{canvas::Canvas, moderation::Moderation};
 
+#[derive(serde::Deserialize)]
+pub struct Visitor {
+    #[serde(default)]
+    name: String,
+    #[serde(default = "default_color")]
+    color: u32,
+}
+
+fn default_color() -> u32 {
+    0xe50000
+}
+
 pub async fn show(
     upgrade: WebSocketUpgrade,
+    Query(visitor): Query<Visitor>,
     headers: HeaderMap,
     canvas: Inject<Canvas>,
     moderation: Inject<Moderation>,
     request: laravel::http::Request,
 ) -> Response {
-    connect(upgrade, headers, canvas, moderation, request, false).await
+    connect(upgrade, visitor, headers, canvas, moderation, request, false).await
 }
 
 // Serves six-byte batches to tabs loaded before `/ws/rgb-runs`. Remove once they have reloaded.
@@ -24,11 +37,16 @@ pub async fn show_legacy(
     moderation: Inject<Moderation>,
     request: laravel::http::Request,
 ) -> Response {
-    connect(upgrade, headers, canvas, moderation, request, true).await
+    let visitor = Visitor {
+        name: String::new(),
+        color: default_color(),
+    };
+    connect(upgrade, visitor, headers, canvas, moderation, request, true).await
 }
 
 async fn connect(
     upgrade: WebSocketUpgrade,
+    visitor: Visitor,
     headers: HeaderMap,
     canvas: Inject<Canvas>,
     moderation: Inject<Moderation>,
@@ -53,6 +71,6 @@ async fn connect(
         .max_message_size(6144)
         .max_frame_size(6144)
         .on_upgrade(move |socket| async move {
-            canvas_socket::serve(socket, &canvas, &moderation, ip, legacy).await;
+            canvas_socket::serve(socket, &canvas, &moderation, ip, (&visitor.name, visitor.color), legacy).await;
         })
 }

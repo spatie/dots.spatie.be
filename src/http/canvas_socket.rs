@@ -12,8 +12,15 @@ use crate::services::{
     moderation::Moderation,
 };
 
-pub async fn serve(socket: WebSocket, canvas: &Canvas, moderation: &Moderation, ip: IpAddr, legacy: bool) {
-    let visitor = canvas.join().await;
+pub async fn serve(
+    socket: WebSocket,
+    canvas: &Canvas,
+    moderation: &Moderation,
+    ip: IpAddr,
+    (name, color): (&str, u32),
+    legacy: bool,
+) {
+    let visitor = canvas.join(name, color).await;
     tracing::info!(visitor, %ip, "Canvas connection joined");
     if let Err(error) = run(socket, canvas, visitor, moderation, ip, legacy).await {
         tracing::debug!(visitor, %error, "Canvas connection ended");
@@ -45,17 +52,19 @@ async fn run(
     send(&mut socket, Message::Binary(presence)).await?;
 
     let mut heartbeat = tokio::time::interval(Duration::from_secs(5));
-    let mut presence_updates = tokio::time::interval(Duration::from_millis(50));
-    presence_updates.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    // Presence is applied at most every 50 ms, with a timer armed only while an update waits, so idle tabs cost no wakeups.
     let mut pending_presence: Option<Utf8Bytes> = None;
+    let mut next_presence = tokio::time::Instant::now();
     let mut last_pong = Instant::now();
+    let mut last_lag: Option<Instant> = None;
     loop {
         tokio::select! {
             _ = heartbeat.tick() => {
                 if last_pong.elapsed() > Duration::from_secs(20) || moderation.banned(ip).await { break; }
                 send(&mut socket, Message::Ping(Vec::new().into())).await?;
             }
-            _ = presence_updates.tick() => {
+            _ = tokio::time::sleep_until(next_presence), if pending_presence.is_some() => {
+                next_presence = tokio::time::Instant::now() + Duration::from_millis(50);
                 if let Some(message) = pending_presence.take()
                     && !update_presence(canvas, visitor, &message).await { break; }
             }
@@ -63,6 +72,9 @@ async fn run(
                 let data = match change {
                     Ok(data) => data,
                     Err(broadcast::error::RecvError::Lagged(_)) => {
+                        // A second lag soon after a resync means this client can't keep up; resending the board would only add load.
+                        if last_lag.is_some_and(|at| at.elapsed() < Duration::from_secs(30)) { break; }
+                        last_lag = Some(Instant::now());
                         let (snapshot, presence, receiver) = subscribe().await;
                         changes = receiver;
                         send(&mut socket, Message::Binary(presence)).await?;

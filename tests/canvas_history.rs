@@ -266,7 +266,7 @@ async fn unchanged_intervals_skip_images_and_advance_the_countdown(app: Applicat
     history.capture(&canvas).await?;
     let index = storage::get("history/index-v1.json").await?;
 
-    let visitor = canvas.join().await;
+    let visitor = canvas.join("", 0xe50000).await;
     assert!(
         canvas
             .update_visitor(visitor, "Painter", Some((10, 20)), 0xe50000)
