@@ -36,3 +36,8 @@ debug = false
 
 [profile.release]
 debug = "limited"
+
+# The load tool's unit test checks its counters against a real socket.
+[[example]]
+name = "load"
+test = true
