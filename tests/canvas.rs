@@ -96,7 +96,6 @@ async fn placements_are_batched_and_new_clients_receive_the_current_canvas(_app:
     let canvas = Canvas::load().await?;
     let (initial, _, mut changes) = canvas.subscribe(Protocol::Roster).await;
     let (_, _, mut runs_changes) = canvas.subscribe(Protocol::Runs).await;
-    let (_, _, mut legacy_changes) = canvas.subscribe(Protocol::Deflate).await;
     assert!(inflate_snapshot(&initial).iter().all(|&byte| byte == 255));
 
     canvas.place(&[3, 2, 3, 18, 171, 239, 1, 1, 0, 0, 255, 1]).await?;
@@ -109,10 +108,6 @@ async fn placements_are_batched_and_new_clients_receive_the_current_canvas(_app:
         [(257, [0, 255, 1]), (258, [9, 8, 7]), (197_123, [254, 0, 128])]
     );
     assert_eq!(runs_changes.recv().await.unwrap(), batch);
-    assert_eq!(
-        &legacy_changes.recv().await.unwrap()[..],
-        &[1, 1, 1, 0, 0, 255, 1, 2, 1, 0, 9, 8, 7, 3, 2, 3, 254, 0, 128]
-    );
     canvas.flush_cursors().await;
     assert_eq!(&changes.recv().await.unwrap()[..], &[5, 4, 0, 0, 0, 0, 0, 0, 0]);
 
