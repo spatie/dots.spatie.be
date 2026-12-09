@@ -40,26 +40,6 @@ pub async fn show_runs(
     connect(upgrade, visitor, headers, canvas, moderation, request, Protocol::Runs).await
 }
 
-// Serves six-byte batches to tabs loaded before `/ws/rgb-runs`. Remove once they have reloaded.
-pub async fn show_deflate(
-    upgrade: WebSocketUpgrade,
-    Query(visitor): Query<Visitor>,
-    headers: HeaderMap,
-    canvas: Inject<Canvas>,
-    moderation: Inject<Moderation>,
-    request: laravel::http::Request,
-) -> Response {
-    connect(
-        upgrade,
-        visitor,
-        headers,
-        canvas,
-        moderation,
-        request,
-        Protocol::Deflate,
-    )
-    .await
-}
 async fn connect(
     upgrade: WebSocketUpgrade,
     visitor: Visitor,

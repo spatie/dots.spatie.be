@@ -17,8 +17,6 @@ const MAX_CURSORS: usize = 64;
 // Each format change gets its own endpoint and channel, so older open tabs never receive messages they can't read.
 #[derive(Clone, Copy)]
 pub enum Protocol {
-    // Six-byte batches and full rosters. Remove once those tabs have reloaded.
-    Deflate,
     // Run batches and full rosters. Remove once those tabs have reloaded.
     Runs,
     Roster,
@@ -28,7 +26,6 @@ pub struct Canvas {
     state: Mutex<State>,
     roster_changes: broadcast::Sender<Bytes>,
     runs_changes: broadcast::Sender<Bytes>,
-    deflate_changes: broadcast::Sender<Bytes>,
     snapshot: Mutex<Option<(u64, Bytes)>>,
 }
 
@@ -178,7 +175,6 @@ impl Canvas {
             // A few seconds of updates, so a briefly slow client catches up instead of needing a full snapshot.
             roster_changes: broadcast::channel(256).0,
             runs_changes: broadcast::channel(256).0,
-            deflate_changes: broadcast::channel(256).0,
             snapshot: Mutex::new(None),
         })
     }
@@ -188,7 +184,6 @@ impl Canvas {
     // Concurrent callers wait for one compression and share it instead of each compressing the board.
     pub async fn subscribe(&self, protocol: Protocol) -> (Bytes, Bytes, broadcast::Receiver<Bytes>) {
         let changes = match protocol {
-            Protocol::Deflate => &self.deflate_changes,
             Protocol::Runs => &self.runs_changes,
             Protocol::Roster => &self.roster_changes,
         };
@@ -343,29 +338,22 @@ impl Canvas {
     pub async fn flush(&self) {
         let mut state = self.state.lock().await;
         if !state.joined_or_renamed.is_empty() || !state.left.is_empty() {
-            if self.runs_changes.receiver_count() + self.deflate_changes.receiver_count() > 0 {
-                let roster = state.presence();
-                let _ = self.runs_changes.send(roster.clone());
-                let _ = self.deflate_changes.send(roster);
+            if self.runs_changes.receiver_count() > 0 {
+                let _ = self.runs_changes.send(state.presence());
             }
             let _ = self.roster_changes.send(state.take_roster_changes());
         }
         if state.pending.is_empty() {
             return;
         }
-        let pending = std::mem::take(&mut state.pending);
-        let batch = batch_message(&pending);
+        let batch = batch_message(&std::mem::take(&mut state.pending));
         let _ = self.runs_changes.send(batch.clone());
         let _ = self.roster_changes.send(batch);
-        if self.deflate_changes.receiver_count() > 0 {
-            let _ = self.deflate_changes.send(legacy_batch_message(&pending));
-        }
     }
 
     fn broadcast(&self, message: Bytes) {
         let _ = self.roster_changes.send(message.clone());
-        let _ = self.runs_changes.send(message.clone());
-        let _ = self.deflate_changes.send(message);
+        let _ = self.runs_changes.send(message);
     }
 
     pub async fn snapshot(&self) -> laravel::Result<()> {
@@ -415,16 +403,6 @@ fn batch_message(pixels: &BTreeMap<usize, [u8; 3]>) -> Bytes {
         next = start + length;
     }
     compressed_message(1, &runs)
-}
-
-fn legacy_batch_message(pixels: &BTreeMap<usize, [u8; 3]>) -> Bytes {
-    let mut batch = Vec::with_capacity(1 + pixels.len() * 6);
-    batch.push(1);
-    for (&index, color) in pixels {
-        batch.extend_from_slice(&(index as u32).to_le_bytes()[..3]);
-        batch.extend_from_slice(color);
-    }
-    batch.into()
 }
 
 fn write_varint(bytes: &mut Vec<u8>, mut value: usize) {
