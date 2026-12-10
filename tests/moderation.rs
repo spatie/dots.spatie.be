@@ -1,10 +1,6 @@
 use std::net::SocketAddr;
 
-use app::services::{
-    canvas::{Canvas, Protocol},
-    canvas_history::CanvasHistory,
-    moderation::Moderation,
-};
+use app::services::{canvas::Canvas, canvas_history::CanvasHistory, moderation::Moderation};
 use futures_util::{SinkExt, StreamExt};
 use laravel::{
     storage,
@@ -123,7 +119,7 @@ async fn a_clear_broadcasts_and_persists_white_without_replaying_after_restart(
     let history = app.resolve::<CanvasHistory>().await;
     let moderation = app.resolve::<Moderation>().await;
     canvas.place(&[7, 0, 0, 18, 171, 239]).await?;
-    let (.., mut updates) = canvas.subscribe(Protocol::Roster).await;
+    let (.., mut updates) = canvas.subscribe().await;
     app.command("canvas:moderate clear").await.assert_successful();
     moderation.refresh(&canvas, &history).await?;
     let clear = updates.recv().await?;
@@ -153,7 +149,7 @@ async fn submissions_have_private_server_ip_evidence_and_bans_cover_existing_con
             async move { axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).await },
         );
     let make_request = || {
-        let mut request = format!("ws://{address}/ws/rgb-runs").into_client_request().unwrap();
+        let mut request = format!("ws://{address}/ws/rgb-roster").into_client_request().unwrap();
         request
             .headers_mut()
             .insert("Origin", format!("http://{address}").parse().unwrap());

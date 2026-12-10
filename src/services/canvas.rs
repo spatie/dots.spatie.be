@@ -14,18 +14,9 @@ pub const PALETTE: [&str; 16] = [
 const SNAPSHOT: &str = "canvas-v3.bin";
 const MAX_CURSORS: usize = 64;
 
-// Each format change gets its own endpoint and channel, so older open tabs never receive messages they can't read.
-#[derive(Clone, Copy)]
-pub enum Protocol {
-    // Run batches and full rosters. Remove once those tabs have reloaded.
-    Runs,
-    Roster,
-}
-
 pub struct Canvas {
     state: Mutex<State>,
-    roster_changes: broadcast::Sender<Bytes>,
-    runs_changes: broadcast::Sender<Bytes>,
+    changes: broadcast::Sender<Bytes>,
     snapshot: Mutex<Option<(u64, Bytes)>>,
 }
 
@@ -173,8 +164,7 @@ impl Canvas {
                 saved_changed,
             }),
             // A few seconds of updates, so a briefly slow client catches up instead of needing a full snapshot.
-            roster_changes: broadcast::channel(256).0,
-            runs_changes: broadcast::channel(256).0,
+            changes: broadcast::channel(256).0,
             snapshot: Mutex::new(None),
         })
     }
@@ -182,14 +172,10 @@ impl Canvas {
     // Presence and receiver are read under one lock so no queued cursor delta is older than the presence it follows.
     // Any snapshot taken after subscribing is safe, because later batches only repeat changes it already holds.
     // Concurrent callers wait for one compression and share it instead of each compressing the board.
-    pub async fn subscribe(&self, protocol: Protocol) -> (Bytes, Bytes, broadcast::Receiver<Bytes>) {
-        let changes = match protocol {
-            Protocol::Runs => &self.runs_changes,
-            Protocol::Roster => &self.roster_changes,
-        };
+    pub async fn subscribe(&self) -> (Bytes, Bytes, broadcast::Receiver<Bytes>) {
         let (changed, presence, receiver) = {
             let state = self.state.lock().await;
-            (state.changed, state.presence(), changes.subscribe())
+            (state.changed, state.presence(), self.changes.subscribe())
         };
         let mut cached = self.snapshot.lock().await;
         if let Some((taken_at, snapshot)) = &*cached
@@ -235,7 +221,7 @@ impl Canvas {
             state.pixels.fill(255);
             state.pending.clear();
             state.changed += changed as u64;
-            self.broadcast(snapshot_message(&state.pixels));
+            let _ = self.changes.send(snapshot_message(&state.pixels));
         }
         self.snapshot().await
     }
@@ -331,29 +317,19 @@ impl Canvas {
         let mut state = self.state.lock().await;
         if !state.moved.is_empty() || state.changed != state.announced_changed {
             let cursors = state.take_cursors();
-            self.broadcast(cursors);
+            let _ = self.changes.send(cursors);
         }
     }
 
     pub async fn flush(&self) {
         let mut state = self.state.lock().await;
         if !state.joined_or_renamed.is_empty() || !state.left.is_empty() {
-            if self.runs_changes.receiver_count() > 0 {
-                let _ = self.runs_changes.send(state.presence());
-            }
-            let _ = self.roster_changes.send(state.take_roster_changes());
+            let _ = self.changes.send(state.take_roster_changes());
         }
         if state.pending.is_empty() {
             return;
         }
-        let batch = batch_message(&std::mem::take(&mut state.pending));
-        let _ = self.runs_changes.send(batch.clone());
-        let _ = self.roster_changes.send(batch);
-    }
-
-    fn broadcast(&self, message: Bytes) {
-        let _ = self.roster_changes.send(message.clone());
-        let _ = self.runs_changes.send(message);
+        let _ = self.changes.send(batch_message(&std::mem::take(&mut state.pending)));
     }
 
     pub async fn snapshot(&self) -> laravel::Result<()> {

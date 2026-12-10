@@ -1,4 +1,4 @@
-use app::services::canvas::{Canvas, PlacementError, Protocol};
+use app::services::canvas::{Canvas, PlacementError};
 use app::testing::{inflate_batch, inflate_snapshot};
 use futures_util::{SinkExt, StreamExt};
 use laravel::storage;
@@ -94,8 +94,7 @@ async fn rapid_cursor_updates_keep_the_latest_name_and_position(app: Application
 async fn placements_are_batched_and_new_clients_receive_the_current_canvas(_app: Application) -> laravel::Result<()> {
     storage::fake("local")?;
     let canvas = Canvas::load().await?;
-    let (initial, _, mut changes) = canvas.subscribe(Protocol::Roster).await;
-    let (_, _, mut runs_changes) = canvas.subscribe(Protocol::Runs).await;
+    let (initial, _, mut changes) = canvas.subscribe().await;
     assert!(inflate_snapshot(&initial).iter().all(|&byte| byte == 255));
 
     canvas.place(&[3, 2, 3, 18, 171, 239, 1, 1, 0, 0, 255, 1]).await?;
@@ -107,11 +106,10 @@ async fn placements_are_batched_and_new_clients_receive_the_current_canvas(_app:
         inflate_batch(&batch),
         [(257, [0, 255, 1]), (258, [9, 8, 7]), (197_123, [254, 0, 128])]
     );
-    assert_eq!(runs_changes.recv().await.unwrap(), batch);
     canvas.flush_cursors().await;
     assert_eq!(&changes.recv().await.unwrap()[..], &[5, 4, 0, 0, 0, 0, 0, 0, 0]);
 
-    let snapshot = inflate_snapshot(&canvas.subscribe(Protocol::Roster).await.0);
+    let snapshot = inflate_snapshot(&canvas.subscribe().await.0);
     assert_eq!(&snapshot[771..777], &[0, 255, 1, 9, 8, 7]);
     assert_eq!(&snapshot[591_369..591_372], &[254, 0, 128]);
     Ok(())
@@ -135,7 +133,7 @@ async fn strokes_are_unrestricted_and_invalid_batches_are_rejected_atomically(
     }
     canvas.place(&[63, 66, 15, 255, 254, 253]).await?;
     canvas.place(&vec![0; 6144]).await?;
-    let snapshot = inflate_snapshot(&canvas.subscribe(Protocol::Roster).await.0);
+    let snapshot = inflate_snapshot(&canvas.subscribe().await.0);
     assert_eq!(&snapshot[1497..1500], &[18, 171, 239]);
     assert_eq!(&snapshot[1500..1503], &[0, 0, 0]);
     assert_eq!(&snapshot[1503..1506], &[255, 255, 255]);
@@ -182,8 +180,7 @@ async fn presence_shares_names_positions_and_actual_color_changes(_app: Applicat
 async fn roster_changes_list_joined_renamed_and_left_visitors(_app: Application) -> laravel::Result<()> {
     storage::fake("local")?;
     let canvas = Canvas::load().await?;
-    let (.., mut changes) = canvas.subscribe(Protocol::Roster).await;
-    let (.., mut runs_changes) = canvas.subscribe(Protocol::Runs).await;
+    let (.., mut changes) = canvas.subscribe().await;
     let alice = canvas.join(" Alice\n", 0x12abef).await;
     let bob = canvas.join("", 0xe50000).await;
     canvas.flush().await;
@@ -195,15 +192,6 @@ async fn roster_changes_list_joined_renamed_and_left_visitors(_app: Application)
             {"id": alice, "name": "Alice", "x": null, "y": null, "color": 0x12abef},
             {"id": bob, "name": format!("Player {bob}"), "x": null, "y": null, "color": 0xe50000},
         ], "left": []})
-    );
-    let full_roster = runs_changes.recv().await.unwrap();
-    assert_eq!(full_roster[0], 3);
-    assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&full_roster[1..])?["visitors"]
-            .as_array()
-            .unwrap()
-            .len(),
-        2
     );
 
     canvas.leave(bob).await;
@@ -228,7 +216,7 @@ async fn cursor_updates_send_the_64_longest_waiting_cursors(_app: Application) -
     for _ in 0..70 {
         others.push(canvas.join("", 0xe50000).await);
     }
-    let (.., mut changes) = canvas.subscribe(Protocol::Roster).await;
+    let (.., mut changes) = canvas.subscribe().await;
     let move_others = async |y| {
         for (i, &id) in others.iter().enumerate() {
             assert!(
@@ -281,7 +269,7 @@ async fn snapshots_restore_pixels_and_corrupt_snapshots_are_not_silently_reset(
     canvas.place(&[232, 188, 2, 18, 171, 239]).await?;
     canvas.snapshot().await?;
     let restored = Canvas::load().await?;
-    let snapshot = inflate_snapshot(&restored.subscribe(Protocol::Roster).await.0);
+    let snapshot = inflate_snapshot(&restored.subscribe().await.0);
     assert_eq!(&snapshot[538_296..538_299], &[18, 171, 239]);
     let presence = restored.presence().await;
     assert_eq!(

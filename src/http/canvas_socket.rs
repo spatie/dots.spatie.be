@@ -8,22 +8,14 @@ use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
 use tokio::sync::broadcast;
 
 use crate::services::{
-    canvas::{Canvas, Protocol, SIZE},
+    canvas::{Canvas, SIZE},
     moderation::Moderation,
 };
 
-pub async fn serve(
-    socket: WebSocket,
-    canvas: &Canvas,
-    moderation: &Moderation,
-    ip: IpAddr,
-    name: &str,
-    color: u32,
-    protocol: Protocol,
-) {
+pub async fn serve(socket: WebSocket, canvas: &Canvas, moderation: &Moderation, ip: IpAddr, name: &str, color: u32) {
     let visitor = canvas.join(name, color).await;
     tracing::info!(visitor, %ip, "Canvas connection joined");
-    if let Err(error) = run(socket, canvas, visitor, moderation, ip, protocol).await {
+    if let Err(error) = run(socket, canvas, visitor, moderation, ip).await {
         tracing::debug!(visitor, %error, "Canvas connection ended");
     }
     canvas.leave(visitor).await;
@@ -35,9 +27,8 @@ async fn run(
     visitor: u32,
     moderation: &Moderation,
     ip: IpAddr,
-    protocol: Protocol,
 ) -> Result<(), Error> {
-    let (snapshot, presence, mut changes) = canvas.subscribe(protocol).await;
+    let (snapshot, presence, mut changes) = canvas.subscribe().await;
     send(&mut socket, Message::Binary(snapshot)).await?;
 
     let mut identity = vec![4];
@@ -65,7 +56,7 @@ async fn run(
                 let data = match change {
                     Ok(data) => data,
                     Err(broadcast::error::RecvError::Lagged(_)) => {
-                        let (snapshot, presence, receiver) = canvas.subscribe(protocol).await;
+                        let (snapshot, presence, receiver) = canvas.subscribe().await;
                         changes = receiver;
                         send(&mut socket, Message::Binary(presence)).await?;
                         snapshot
