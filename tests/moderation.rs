@@ -194,6 +194,15 @@ async fn submissions_have_private_server_ip_evidence_and_bans_cover_existing_con
     .await??;
     assert_eq!(&canvas.pixels().await[21..24], &[18, 171, 239]);
     app.command("canvas:moderate unban 127.0.0.1").await.assert_successful();
+    app.command("canvas:moderate ban 127.0.0.255/24")
+        .await
+        .assert_successful();
+    moderation.refresh(&canvas, &history).await?;
+    let handshake = tokio_tungstenite::connect_async(make_request()).await.unwrap_err();
+    assert!(matches!(handshake, tokio_tungstenite::tungstenite::Error::Http(response) if response.status() == 403));
+    app.command("canvas:moderate unban 127.0.0.0/24")
+        .await
+        .assert_successful();
     app.command("canvas:moderate pause").await.assert_successful();
     moderation.refresh(&canvas, &history).await?;
     let (mut paused, _) = tokio_tungstenite::connect_async(make_request()).await?;

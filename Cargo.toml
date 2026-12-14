@@ -23,6 +23,7 @@ flareapp = { version = "0.3.4", features = ["laravel"] }
 png = "0.18"
 base64 = "0.22"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+ipnet = { version = "2", features = ["serde"] }
 
 [dev-dependencies]
 tokio-tungstenite = "0.29"

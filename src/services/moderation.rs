@@ -4,6 +4,7 @@ use std::{
     net::IpAddr,
 };
 
+use ipnet::IpNet;
 use laravel::{
     console::{Console, command},
     container::Inject,
@@ -26,6 +27,7 @@ pub struct Settings {
     pub paused: bool,
     pub clear_generation: u64,
     pub banned_ips: BTreeSet<IpAddr>,
+    pub banned_ranges: BTreeSet<IpNet>,
     pub removed_captures: BTreeSet<i64>,
 }
 
@@ -82,7 +84,8 @@ impl Moderation {
     }
 
     pub async fn banned(&self, ip: IpAddr) -> bool {
-        self.settings.lock().await.banned_ips.contains(&ip)
+        let settings = self.settings.lock().await;
+        settings.banned_ips.contains(&ip) || settings.banned_ranges.iter().any(|range| range.contains(&ip))
     }
 
     pub async fn paused(&self) -> bool {
@@ -164,7 +167,7 @@ impl Moderation {
     }
 }
 
-/// Privately inspect submissions, pause drawing, ban an IP, or remove archived captures.
+/// Privately inspect submissions, pause drawing, ban an IP or CIDR range, or remove archived captures.
 #[command("canvas:moderate")]
 pub async fn moderate(
     action: String,
@@ -202,9 +205,20 @@ pub async fn moderate(
         "pause" => settings.paused = true,
         "resume" => settings.paused = false,
         "clear" => settings.clear_generation += 1,
+        "ban" | "unban" if value.as_deref().is_some_and(|value| value.contains('/')) => {
+            let range = value.unwrap_or_default().parse::<IpNet>()?.trunc();
+            if range.prefix_len() == 0 {
+                return Err(laravel::abort_with(422, "Cannot ban every IP"));
+            }
+            if action == "ban" {
+                settings.banned_ranges.insert(range);
+            } else {
+                settings.banned_ranges.remove(&range);
+            }
+        }
         "ban" | "unban" => {
             let ip: IpAddr = value
-                .ok_or_else(|| laravel::abort_with(422, "An IP address is required"))?
+                .ok_or_else(|| laravel::abort_with(422, "An IP address or CIDR range is required"))?
                 .parse()?;
             let ip = ip.to_canonical();
             if ip.is_unspecified() {
