@@ -541,6 +541,13 @@
       .custom-color[data-selected="true"] {
         --swatch: var(--selected);
       }
+      #rainbow {
+        --swatch: linear-gradient(135deg, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff);
+        --check: #222;
+      }
+      #rainbow[aria-pressed="true"]::after {
+        text-shadow: 0 0 3px white, 0 0 3px white;
+      }
       .custom-color svg {
         width: 28px;
         height: 28px;
@@ -1038,10 +1045,6 @@
                   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="16" cy="7" r="4" /><path d="M3 20c0-9 7-14 10-2m-1 3h9" /></svg>
                   <span>Ball</span>
                 </button>
-                <button id="rainbow" aria-label="Rainbow" aria-pressed="false" aria-describedby="tool-help">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20v-7a9 9 0 0 1 18 0v7M7 20v-7a5 5 0 0 1 10 0v7M11 20v-7a1 1 0 0 1 2 0v7" /></svg>
-                  <span>Rainbow</span>
-                </button>
                 <button id="mirror" aria-label="Mirror" aria-pressed="false" aria-describedby="tool-help">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M8 6 3 12l5 6ZM16 6l5 6-5 6Z" /></svg>
                   <span>Mirror</span>
@@ -1081,6 +1084,7 @@
             <section id="color-panel" class="tool-panel" aria-label="Color">
               <div class="dock-heading"><h2>Pick a color</h2><span id="selection">Red</span></div>
             <div id="palette" role="group" aria-label="Colors">
+              <button id="rainbow" class="swatch" type="button" aria-label="Rainbow" aria-pressed="false" title="Rainbow: cycle through colors as you draw"></button>
               <label class="custom-color" title="Choose any color">
                 <input id="custom-color" type="color" value="#e50000" aria-label="Choose any color" />
                 <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1126,7 +1130,8 @@
             or pinch to zoom. You can draw at every zoom level.
           </p>
           <p>
-            Rainbow cycles through colors as you draw. Mirror reflects your stroke left to right.
+            Pick Rainbow in the color palette to cycle through colors with Pencil, Line, Ball,
+            Mirror, or Radial. Mirror reflects your stroke left to right.
             Radial repeats it in eight directions around the center. These brushes add pixels;
             they do not move or transform existing drawings.
           </p>
@@ -1219,13 +1224,14 @@
         pixels = new Uint32Array(size * size),
         image = context.createImageData(size, size);
       const motion = new BrushMotion(size);
-      const patternTools = ["rainbow", "mirror", "radial"];
+      const patternTools = ["mirror", "radial"];
       for (const id of ["canvas", "preview"]) {
         $(id).width = $(id).height = size;
       }
       const colors = config.palette.map((hex) => parseInt(hex.slice(1), 16));
       const cssColor = (color) => `#${color.toString(16).padStart(6, "0")}`;
       let selected = colors[5],
+        rainbowSelected = false,
         strokeWidth = Number($("stroke-width").value),
         scale = 12,
         offsetX = 0,
@@ -1273,20 +1279,25 @@
         button.onclick = () => selectColor(colors[index]);
         return button;
       });
-      $("palette").prepend(...swatches);
-      function selectColor(color) {
+      $("rainbow").after(...swatches);
+      function selectColor(color, rainbow = false) {
         selected = color;
+        rainbowSelected = rainbow;
+        rainbowDistance = 0;
+        rainbowLast = null;
         swatches.forEach((swatch, i) =>
-          swatch.setAttribute("aria-pressed", String(colors[i] === color)),
+          swatch.setAttribute("aria-pressed", String(!rainbow && colors[i] === color)),
         );
         const index = colors.indexOf(color);
-        $("selection").textContent = index === -1 ? cssColor(color).toUpperCase() : names[index];
+        $("rainbow").setAttribute("aria-pressed", String(rainbow));
+        $("selection").textContent = rainbow ? "Rainbow" : index === -1 ? cssColor(color).toUpperCase() : names[index];
         $("custom-color").value = cssColor(color);
-        $("custom-color").parentElement.dataset.selected = String(index === -1);
+        $("custom-color").parentElement.dataset.selected = String(!rainbow && index === -1);
         document.documentElement.style.setProperty("--selected", cssColor(color));
         presenceDirty = true;
         cursor();
       }
+      $("rainbow").onclick = () => selectColor(rainbowColor(0), true);
       $("custom-color").oninput = (event) => selectColor(parseInt(event.target.value.slice(1), 16));
       $("stroke-width").oninput = (event) => {
         strokeWidth = Number(event.target.value);
@@ -1457,7 +1468,7 @@
         if (plot === paint) target = p;
       }
       function patternStamp(point) {
-        if (!patternTools.includes(tool)) return stamp(point);
+        if (!rainbowSelected && !patternTools.includes(tool)) return stamp(point);
         if (!ready || !valid(point)) return;
         const copies = tool === "radial" ? 8 : tool === "mirror" ? 2 : 1;
         const budget = strokeWidth * strokeWidth * copies;
@@ -1468,7 +1479,7 @@
         }
         if (rainbowLast) rainbowDistance += Math.hypot(point.x - rainbowLast.x, point.y - rainbowLast.y);
         rainbowLast = point;
-        const color = tool === "rainbow" ? rainbowColor(rainbowDistance) : selected;
+        const color = rainbowSelected ? rainbowColor(rainbowDistance) : selected;
         stamp(point, (pixel) => {
           for (const transformed of patternPoints(tool, pixel, size)) {
             paint(transformed, color);
@@ -1561,7 +1572,7 @@
       }
       function launch(start, end) {
         if (!ready) return;
-        const launched = motion.launch(start, end, selected, strokeWidth, performance.now());
+        const launched = motion.launch(start, end, rainbowSelected ? null : selected, strokeWidth, performance.now());
         feedback(launched ? "" : "12 effects are moving. Stop motion or wait for one to finish.");
         motionStatus();
       }
@@ -1573,9 +1584,15 @@
           return;
         }
         motion.step(performance.now(), (from, to, particle) => {
-          line(from, to, (point) => stamp(point, (pixel) => {
-            if (outgoing.size < 8192) paint(pixel, particle.color);
-          }, particle.width));
+          let last = from;
+          line(from, to, (point) => {
+            particle.distance = (particle.distance ?? 0) + Math.hypot(point.x - last.x, point.y - last.y);
+            last = point;
+            const color = particle.color ?? rainbowColor(particle.distance);
+            stamp(point, (pixel) => {
+              if (outgoing.size < 8192) paint(pixel, color);
+            }, particle.width);
+          });
         });
         motionStatus();
       }, 33);
@@ -1757,8 +1774,13 @@
           else if (tool === "smudge" && valid(p) && valid(stroke.last)) line(stroke.last, p, smear);
           else if (tool === "line" && valid(p) && valid(stroke.start)) {
             preview.clearRect(0, 0, size, size);
-            preview.fillStyle = cssColor(selected);
-            line(stroke.start, p, (q) => stamp(q, (r) => preview.fillRect(r.x, r.y, 1, 1)));
+            let distance = 0, last = stroke.start;
+            line(stroke.start, p, (point) => {
+              distance += Math.hypot(point.x - last.x, point.y - last.y);
+              last = point;
+              preview.fillStyle = cssColor(rainbowSelected ? rainbowColor(distance) : selected);
+              stamp(point, (pixel) => preview.fillRect(pixel.x, pixel.y, 1, 1));
+            });
           } else if (tool === "ball" && valid(p) && valid(stroke.start)) {
             preview.clearRect(0, 0, size, size);
             preview.strokeStyle = cssColor(selected);
@@ -1780,7 +1802,7 @@
         if (stroke && stroke.id === event.pointerId) {
           const p = pixel(position(event));
           if (!stroke.pan && tool === "line" && valid(p) && valid(stroke.start))
-            line(stroke.start, p, stamp);
+            line(stroke.start, p, patternStamp);
           else if (!stroke.pan && (tool === "draw" || patternTools.includes(tool)) && valid(p) && valid(stroke.last))
             line(stroke.last, p, patternStamp);
           else if (!stroke.pan && tool === "smudge" && valid(p) && valid(stroke.last))
@@ -1879,7 +1901,6 @@
         line: "Drag from the start of your line to the end.",
         pan: "Drag to explore. Fit board shows everything again.",
         ball: "Drag to aim, release to bounce. Slows to a stop.",
-        rainbow: "Draw a trail that cycles through the rainbow.",
         mirror: "Draw on either side to paint its mirror image too.",
         radial: "Draw once, repeat in eight directions around the center.",
         smudge: "Drag to push colors along. Width sets the size, up to 40 px.",
